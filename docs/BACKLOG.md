@@ -11,7 +11,7 @@
 | Field | Value |
 |---|---|
 | **Version** | v0.5 |
-| **Last updated** | 2026-11-27 |
+| **Last updated** | 2026-11-28 |
 | **Current week** | 5 — Day 2 complete (DEC-006 RCA engine shipped end-to-end on `wk5/day2-rca-engine`, 28 hypotheses firing across 4 rules on real data) |
 
 ---
@@ -125,38 +125,6 @@ with `UPDATE analytics.incidents SET notified_at = NULL`.
 
 ---
 
-### BKL-007 — Modernise dbt generic test syntax
-
-**Opened:** 2026-10-31 (Week 5 Day 1)
-**Priority:** Low — forward-compat, zero behaviour change today
-**Area:** `dbt/models/staging/_sources.yml`, `dbt/models/marts/_marts.yml`
-
-**Context.** dbt 1.12 emits `MissingArgumentsPropertyInGenericTestDeprecation`
-warnings for every generic test defined with top-level args instead of
-nesting them under an `arguments:` key. Current count: 21 occurrences
-across sources and marts yml files (`relationships`, `accepted_values`,
-`accepted_range`, `unique_combination_of_columns`). Four `relationships:`
-entries in `_sources.yml` were already converted in Week 5 Day 1 as
-part of BKL-004; the rest remain on the old syntax. Also surfaced
-during the BKL-004 rerun: `dim_enb.vendor_id` has a relationships test
-pointing at `source('dims', 'dim_vendor')` but `dim_vendor` is not
-declared as a source in `_sources.yml` — the test is a silent no-op
-today.
-
-**Actions when picked up:**
-- Wrap every `accepted_values:`, `accepted_range:`, `relationships:` and
-  `unique_combination_of_columns:` block in both yml files under an
-  `arguments:` key (same pattern as the 4 relationships fixes already
-  landed).
-- Register `dim_vendor` as a source under the `dims` namespace in
-  `_sources.yml` (or drop the orphan relationships test on
-  `dim_enb.vendor_id` if the mart doesn't need it).
-- Rerun `dbt test` and confirm `MissingArgumentsPropertyInGenericTestDeprecation`
-  count is 0 and no orphan-source warnings remain.
-- Low risk — no behaviour change, just syntax modernisation.
-
----
-
 ### BKL-008 — Synth generator should inject correlated RCA scenarios
 
 **Opened:** 2026-11-27 (Week 5 Day 2 close)
@@ -264,6 +232,18 @@ the migration uses `DROP TABLE IF EXISTS` for that one and `DROP VIEW
 IF EXISTS` for `mart_incidents_timeline`. Follow-on backlog item
 **BKL-007** opened for the project-wide dbt generic test syntax
 modernisation that surfaced during the same work.
+
+### CLS-006 — dbt generic test syntax modernised (was BKL-007)
+
+Closed 2026-11-28. All 22 remaining old-style generic tests (5 in
+`_sources.yml`, 17 in `_marts.yml`; the item had estimated 21) now nest
+their args under `arguments:`, and `dim_vendor` is registered as a `dims`
+source. `dbt test` on dbt 1.12.3:
+`MissingArgumentsPropertyInGenericTestDeprecation` 22 → 0, orphan-source
+warning gone, 61 → 66 tests passing. The 5 extra are
+`dim_enb.vendor_id` → `dim_vendor`, previously a silent no-op, plus
+`unique`/`not_null` on both `dim_vendor` columns; kwargs and compiled
+SQL of the other 61 are unchanged.
 
 ---
 

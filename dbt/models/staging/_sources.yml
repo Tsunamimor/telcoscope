@@ -52,7 +52,8 @@ sources:
             tests:
               - not_null
               - accepted_values:
-                  values: ['warning', 'minor', 'major', 'critical']
+                  arguments:
+                    values: ['warning', 'minor', 'major', 'critical']
 
       - name: cm_changes
         description: "Configuration-management changes."
@@ -83,12 +84,13 @@ sources:
           - name: kpi_group
             tests:
               - accepted_values:
-                  values:
-                    - accessibility
-                    - retainability
-                    - mobility
-                    - integrity
-                    - availability
+                  arguments:
+                    values:
+                      - accessibility
+                      - retainability
+                      - mobility
+                      - integrity
+                      - availability
 
       - name: dim_cell
         columns:
@@ -107,6 +109,18 @@ sources:
                   arguments:
                     to: source('dims', 'dim_enb')
                     field: enb_id
+
+      - name: dim_vendor
+        description: "Vendor reference data; parent of dim_enb.vendor_id"
+        columns:
+          - name: vendor_id
+            tests:
+              - unique
+              - not_null
+          - name: vendor_name
+            tests:
+              - unique
+              - not_null
 
       - name: dim_enb
         columns:
@@ -145,7 +159,8 @@ sources:
             tests:
               - not_null
               - accepted_values:
-                  values: ['statistical', 'isolation_forest']
+                  arguments:
+                    values: ['statistical', 'isolation_forest']
 
       - name: synth_truth
         description: "Ground truth for injected anomalies"
@@ -157,7 +172,8 @@ sources:
           - name: pattern_type
             tests:
               - accepted_values:
-                  values: ['sudden_drop', 'slow_drift', 'correlated_outage']
+                  arguments:
+                    values: ['sudden_drop', 'slow_drift', 'correlated_outage']
                   
       - name: incidents
         description: "Grouped anomaly incidents produced by the Week 4 grouper"
@@ -176,4 +192,5 @@ sources:
           - name: severity
             tests:
               - accepted_values:
-                  values: ['minor', 'major', 'critical']
+                  arguments:
+                    values: ['minor', 'major', 'critical']
