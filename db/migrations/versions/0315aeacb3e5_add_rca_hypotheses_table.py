@@ -1,6 +1,6 @@
 """add_rca_hypotheses_table
 
-Revision ID: <alembic generated — don't change>
+Revision ID: 0315aeacb3e5
 Revises: cce4fb944f55
 Create Date: 2026-10-31 ...
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "<alembic generated>"
+revision: str = "0315aeacb3e5"
 down_revision: str | None = "cce4fb944f55"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
