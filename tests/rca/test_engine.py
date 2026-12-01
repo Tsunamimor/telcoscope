@@ -9,7 +9,7 @@ runs against the seeded data when ``analytics.incidents`` has rows.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import psycopg
@@ -201,6 +201,146 @@ def test_rule_snapshot_captures_human_readable_fields(monkeypatch):
     assert snap["likely_cause"] == "Synthetic test rule"
     assert snap["suggested_actions"] == ["Do a test thing"]
     assert snap["evidence_template"] is None
+
+
+# ---------------------------------------------------------------------
+# Detection times: every rule is tried at each, best match wins
+# ---------------------------------------------------------------------
+
+T0 = INCIDENT["ts_start"]
+T1 = T0 + timedelta(hours=1)
+T2 = T0 + timedelta(hours=2)
+
+
+def _evaluate_at(monkeypatch, strengths, rule, times):
+    """Evaluate with a resolver whose strength depends on (time, trigger index)."""
+    calls = []
+
+    def mock_resolve(incident, trigger, conn):
+        index = next(i for i, t in enumerate(rule.triggers) if t is trigger)
+        calls.append(incident["ts_start"])
+        strength = strengths.get((incident["ts_start"], index))
+        if strength is None:
+            return None
+        return MatchResult(evidence={"at": incident["ts_start"]}, strength=strength)
+
+    monkeypatch.setattr("telcoscope.rca.engine.resolve", mock_resolve)
+    incident = {**INCIDENT, "detection_times": times}
+    before = dict(incident)
+    result = evaluate_incident(incident, [rule], conn=None)  # type: ignore[arg-type]
+    assert incident == before
+    return result, calls
+
+
+def test_cause_found_at_a_later_detection(monkeypatch):
+    rule = _make_rule(rule_id="r", confidence=1.0)
+    [h], _ = _evaluate_at(monkeypatch, {(T1, 0): 0.7}, rule, [T0, T1])
+    assert h.confidence == 0.7
+    assert h.evidence["anchor_ts"] == T1.isoformat()
+    assert h.evidence["triggers"][0]["at"] == T1
+
+
+@pytest.mark.parametrize("best", [T0, T1, T2])
+def test_strongest_detection_wins(monkeypatch, best):
+    rule = _make_rule(rule_id="r", confidence=1.0)
+    strengths = {(t, 0): 0.9 if t == best else 0.4 for t in (T0, T1, T2)}
+    [h], _ = _evaluate_at(monkeypatch, strengths, rule, [T0, T1, T2])
+    assert (h.confidence, h.evidence["anchor_ts"]) == (0.9, best.isoformat())
+
+
+def test_tie_goes_to_the_earliest_detection(monkeypatch):
+    rule = _make_rule(rule_id="r", confidence=1.0)
+    strengths = {(t, 0): 0.5 for t in (T0, T1, T2)}
+    [h], _ = _evaluate_at(monkeypatch, strengths, rule, [T2, T1, T0])
+    assert h.evidence["anchor_ts"] == T0.isoformat()
+
+
+def test_triggers_must_match_at_the_same_detection(monkeypatch):
+    rule = _make_rule(rule_id="r", confidence=1.0, num_triggers=2)
+    result, _ = _evaluate_at(monkeypatch, {(T0, 0): 1.0, (T1, 1): 1.0}, rule, [T0, T1])
+    assert result == []
+
+
+def test_weakest_link_is_compared_across_detections(monkeypatch):
+    rule = _make_rule(rule_id="r", confidence=1.0, num_triggers=2)
+    strengths = {(T0, 0): 1.0, (T0, 1): 0.2, (T1, 0): 0.6, (T1, 1): 0.5}
+    [h], _ = _evaluate_at(monkeypatch, strengths, rule, [T0, T1])
+    assert (h.confidence, h.evidence["anchor_ts"]) == (0.5, T1.isoformat())
+
+
+@pytest.mark.parametrize("times", [None, [], [T0], [T0, T0]])
+def test_start_is_tried_once_when_there_are_no_other_detections(monkeypatch, times):
+    rule = _make_rule(rule_id="r", confidence=1.0)
+    _, calls = _evaluate_at(monkeypatch, {}, rule, times)
+    assert calls == [T0]
+
+
+def test_start_is_always_tried(monkeypatch):
+    rule = _make_rule(rule_id="r", confidence=1.0)
+    later = [T0 + timedelta(hours=h) for h in range(12, 0, -1)]
+    _, calls = _evaluate_at(monkeypatch, {}, rule, later)
+    assert calls == [T0, *reversed(later)]
+
+
+def test_run_passes_detection_times_to_the_engine(monkeypatch):
+    """rca.run hands the query's detection times to the engine unchanged."""
+    from unittest.mock import MagicMock
+
+    from telcoscope.rca import run
+
+    conn = MagicMock()
+    cur = conn.__enter__.return_value.cursor.return_value.__enter__.return_value
+    cur.fetchall.return_value = [("id", 42, T0, T2, "minor", [T0, T2])]
+    monkeypatch.setattr(run.psycopg, "connect", lambda dsn: conn)
+    seen = []
+    monkeypatch.setattr(run, "evaluate_incident", lambda inc, *a, **kw: seen.append(inc) or [])
+    monkeypatch.setattr(run, "persist_hypotheses", lambda *a: 0)
+    assert run.main() == 0
+    assert [i["detection_times"] for i in seen] == [[T0, T2]]
+
+
+def test_detection_times_query_matches_the_grouper(conn):
+    """Only this cell's non-info detections inside the incident, each once."""
+    from telcoscope.rca.run import _INCIDENT_QUERY
+
+    def at(hour):
+        return datetime(1970, 1, 1, hour, tzinfo=UTC)
+
+    conn.rollback()
+    try:
+        conn.execute(
+            """
+            INSERT INTO analytics.incidents (
+                cell_id, ts_start, ts_end, status, severity,
+                detection_count, methods, notified_at
+            ) VALUES (-2, %s, %s, 'closed', 'minor', 1, '{statistical}', NOW())
+            """,
+            (at(3), at(7)),
+        )
+        for cell_id, hour, kpi, severity in [
+            (-2, 7, "k1", "critical"),  # inside, out of order
+            (-2, 3, "k1", "minor"),
+            (-2, 3, "k2", "major"),  # same time again
+            (-2, 5, "k1", "major"),
+            (-2, 4, "k1", "info"),  # ignored by the grouper
+            (-2, 2, "k1", "minor"),  # before
+            (-2, 8, "k1", "minor"),  # after
+            (-3, 6, "k1", "minor"),  # another cell
+        ]:
+            conn.execute(
+                """
+                INSERT INTO analytics.anomalies
+                    (ts, cell_id, kpi_name, method, score, severity, detected_at)
+                VALUES (%s, %s, %s, 'statistical', 1, %s, NOW())
+                """,
+                (at(hour), cell_id, kpi, severity),
+            )
+        rows = conn.execute(
+            _INCIDENT_QUERY.format(limit_clause=""), {"severities": ["minor"]}
+        ).fetchall()
+        assert [r[5] for r in rows if r[1] == -2] == [[at(3), at(5), at(7)]]
+    finally:
+        conn.rollback()  # never commit these rows
 
 
 # ---------------------------------------------------------------------

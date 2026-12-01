@@ -600,7 +600,8 @@ signatures, producing ranked hypotheses in
   resolver per trigger type, each returning
   `MatchResult(evidence, strength)` or `None`.
 - **Engine** (`rca/engine.py`) — AND-semantic evaluator with
-  weakest-link confidence (`rule.confidence × min strength`),
+  weakest-link confidence (`rule.confidence × min strength`), taking
+  each rule's best match over the incident's detection times,
   top-N ranking, rule-snapshot capture so stored hypotheses stay
   interpretable after rule-library changes.
 - **Persistence** (`rca/persistence.py`) — DELETE + INSERT in one

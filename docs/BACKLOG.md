@@ -18,26 +18,6 @@
 
 ## 1. Open items
 
-### BKL-015 — RCA cannot see causes of incidents that noise opened early
-
-**Opened:** 2026-12-01 (Week 6)
-**Priority:** Medium — the largest single cause of missed hypotheses
-**Area:** `src/telcoscope/rca/triggers/`, `src/telcoscope/incidents/grouper.py`
-
-**Context.** Alarm and CM triggers only look before `incident.ts_start`.
-When detector noise opens an incident before the real fault (the grouper
-joins detections up to 2h apart), the cause falls after `ts_start` and
-no rule fires. `mart_rca_evaluation.opened_early` counts these: 54 of
-the 242 cell windows at 100 cells × 30 days, seed 42.
-
-**Actions when picked up:**
-- Choose an anchor other than `ts_start` (e.g. the incident's worst
-  detection), or search the whole incident window.
-- Re-measure both the right-rule and chance-match rates; a wider search
-  raises both.
-
----
-
 ### BKL-016 — `rca_004` can only fire on one eNB
 
 **Opened:** 2026-12-01 (Week 6)
@@ -259,6 +239,17 @@ right rule for at least 60% of injected windows, and chance matches on
 at most 2% of unrelated incidents. Three seeds gave 65–73% and 0.6–0.7%.
 Hardware faults alone reach only 47–58%. Follow-ups: BKL-015, BKL-016
 and BKL-017.
+
+### CLS-018 — RCA tries every detection time in an incident (was BKL-015)
+
+Closed 2026-12-01 (Week 6). Rules were evaluated only at `ts_start`, so when
+noise opened an incident early the cause fell after it and was missed.
+The engine now tries each non-info detection time and keeps each rule's
+strongest match (DEC-006 §3). At 100 cells × 30 days over three seeds the
+right-rule rate rose from 65–73% to 87–93%, and chance matches from
+0.6–0.7% to 0.8–0.9% (target at most 2%). Five other anchors were
+compared, including the worst and the densest detection; all scored
+lower. Stored hypotheses change only when `make rca` is rerun.
 
 ---
 
