@@ -175,25 +175,6 @@ changes stop ~1 day before the latest incident (42 total, latest
 
 ---
 
-### BKL-011 — Raise the dbt version floor to 1.11
-
-**Opened:** 2026-11-30 (Week 6, follow-on from CLS-006)
-**Priority:** Low — unpinned installs already get a newer version
-**Area:** `pyproject.toml`
-
-**Context.** The `dbt` extra allows `dbt-core>=1.8`, but the nested
-`arguments:` test syntax doesn't compile on older versions. Tested with
-`dbt compile`: 1.8.9, 1.9.10, 1.10.4 and 1.10.5 fail; 1.11.0 succeeds.
-1.10.5 has the syntax behind `require_generic_test_arguments_property`,
-off by default; 1.11.0 turns it on by default.
-
-**Actions when picked up:**
-- Set `dbt-core>=1.11`. `dbt-postgres` is versioned separately, so don't
-  raise its floor to match without checking.
-- Confirm a clean install resolves and `dbt build` passes in CI.
-
----
-
 ## 2. Recently closed
 
 ### CLS-001 — Alembic migration path corrected
@@ -283,6 +264,16 @@ detection and runs `tests/rca` against the populated database with
 `lint-and-test` still reports 10 skips because its database is empty by
 design. The resolver smoke tests accept "no match", so this catches
 broken SQL rather than wrong results.
+
+### CLS-009 — dbt-core floor raised to 1.11.2 (was BKL-011)
+
+Closed 2026-12-01 (Week 6). `pyproject.toml` now requires
+`dbt-core>=1.11.2`, because the nested `arguments:` test syntax doesn't
+compile on 1.10.5 or older tested versions. The floor is 1.11.2 rather
+than 1.11 because 1.11.0 and 1.11.1 were yanked from PyPI for install
+problems. `dbt-postgres>=1.8` is unchanged: `dbt build` passes 73/73
+with core 1.11.2 on adapters 1.8.0 and 1.11.0, and on a clean install
+of the `dbt` extra (core 1.12.7).
 
 ---
 
