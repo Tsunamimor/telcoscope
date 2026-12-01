@@ -149,3 +149,26 @@ models:
             combination_of_columns:
               - ts
               - enb_id
+
+  - name: mart_rca_evaluation
+    description: |
+      RCA hypotheses vs the causal scenarios injected by the synthetic
+      generator. Needs incidents and hypotheses: build it after `make rca`.
+    columns:
+      - name: scenario
+        description: "Scenario type, or 'all'"
+        tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['transport_fault', 'hardware_fault', 'config_regression', 'all']
+      - name: chance_match_rate
+        description: "Share of unrelated incidents with any hypothesis"
+        tests:
+          - dbt_utils.accepted_range:
+              arguments: {min_value: 0, max_value: 1, inclusive: true}
+    tests:
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "ranked_first <= right_rule and right_rule <= detected and detected <= injected"

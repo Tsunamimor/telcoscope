@@ -1,0 +1,4 @@
+pattern_type,expected_rule_id
+transport_fault,rca_001
+hardware_fault,rca_002
+config_regression,rca_003
