@@ -18,53 +18,59 @@
 
 ## 1. Open items
 
-### BKL-008 — Synth generator should inject correlated RCA scenarios
+### BKL-015 — RCA cannot see causes of incidents that noise opened early
 
-**Opened:** 2026-11-27 (Week 5 Day 2 close)
-**Priority:** Medium — gates meaningful RCA precision/recall evaluation
-**Area:** `src/telcoscope/synth/generator.py`, `src/telcoscope/synth/anomalies.py`, `src/telcoscope/rca/rules.yaml`
+**Opened:** 2026-12-01 (Week 6)
+**Priority:** Medium — the largest single cause of missed hypotheses
+**Area:** `src/telcoscope/rca/triggers/`, `src/telcoscope/incidents/grouper.py`
 
-**Context.** The synth generator today injects anomalies, FM alarms,
-and CM changes independently of each other. Result: when the Week 5
-Day 2 RCA engine runs across all 7077 incidents, only 28 (0.4%)
-produce any hypothesis — rca_003 (10), rca_004 (7), rca_001 (6),
-rca_005 (5). In real operator data, RCA fires on 60–80% of incidents
-because alarms / CM / KPI behaviour are causally linked to service
-degradation. Without that linkage in synth, the RCA engine's
-precision/recall is unmeasurable — we can't tell a true-positive
-hypothesis from a chance correlation.
-
-Also surfaced during diagnosis: hardware-fault rule `rca_002` has
-**zero matches** because the synth vocabulary is `TEMPERATURE_HIGH`
-and `VSWR_MINOR`, not the `BOARD_*` / `RRU_*` / `RU_*` prefixes the
-rule regex expects. Similarly FM alarm total (436) is ~7× lower than
-HLD §7 claims ("~100/day for 100 cells" = ~3000 expected), and CM
-changes stop ~1 day before the latest incident (42 total, latest
-`2026-08-24`).
+**Context.** Alarm and CM triggers only look before `incident.ts_start`.
+When detector noise opens an incident before the real fault (the grouper
+joins detections up to 2h apart), the cause falls after `ts_start` and
+no rule fires. `mart_rca_evaluation.opened_early` counts these: 54 of
+the 242 cell windows at 100 cells × 30 days, seed 42.
 
 **Actions when picked up:**
-- Extend the generator with three scenario classes, each labelled in
-  `synth_truth` so detector AND RCA precision/recall can both be
-  measured against ground truth:
-  - **Transport-fault scenario** — inject an `S1_LINK_DOWN` /
-    `S1_FAILURE` alarm at major+ severity, then a correlated
-    accessibility drop (RRC/ERAB setup SR) on the same eNB cluster
-    within 2–15 minutes.
-  - **Hardware-fault scenario** — inject a `BOARD_FAULT` /
-    `RRU_FAILURE` / `RU_TEMPERATURE` alarm at minor+ severity, then
-    an availability drop on the single affected cell within ~0 min.
-  - **Config-regression scenario** — inject a CM change on a
-    parameter known to affect a specific KPI, then a KPI drop on
-    the same cell within 60 minutes.
-- Widen hardware alarm vocabulary (`BOARD_*`, `RRU_*`, `RU_*`) so
-  `rca_002` has matching inputs.
-- Raise FM alarm volume closer to the HLD §7 target (~100/day/100
-  cells).
-- Extend CM change generation to cover the full synthetic window.
-- Target: after regeneration, RCA engine fires on >= 30% of
-  non-info incidents, and `mart_detector_evaluation` gains an RCA
-  equivalent (`mart_rca_evaluation`) comparing the ranked
-  hypotheses against the injected scenario labels.
+- Choose an anchor other than `ts_start` (e.g. the incident's worst
+  detection), or search the whole incident window.
+- Re-measure both the right-rule and chance-match rates; a wider search
+  raises both.
+
+---
+
+### BKL-016 — `rca_004` can only fire on one eNB
+
+**Opened:** 2026-12-01 (Week 6)
+**Priority:** Low — dead rule on this topology
+**Area:** `src/telcoscope/rca/rules.yaml`, `src/telcoscope/rca/triggers/neighbour.py`
+
+**Context.** The rule needs three anomalous neighbours on the same eNB,
+but 32 of the 33 eNBs have three cells, so at most two neighbours. It
+fires only on eNB 1 (four cells), and by chance: the resolver also
+counts `info` anomalies. Separately, the `correlated_outage` pattern
+targets consecutive cell ids, which are on different eNBs.
+
+**Actions when picked up:**
+- Lower the threshold to 2, or make it a share of the eNB's cells.
+- Ignore `info` anomalies in the resolver, and re-measure chance matches.
+- Decide whether `correlated_outage` should target one eNB.
+
+---
+
+### BKL-017 — Statistical detector ignores KPIs with zero spread
+
+**Opened:** 2026-12-01 (Week 6)
+**Priority:** Medium — availability drops are mostly invisible
+**Area:** `src/telcoscope/detect/statistical.py`
+
+**Context.** When a KPI's MAD is 0 the detector scores 0, so any change
+from a constant baseline is missed. Cell availability is normally exactly
+100%, so it is never flagged: in a BKL-008 prototype only 10 of 30
+availability-only faults overlapped an incident.
+
+**Actions when picked up:**
+- Add a floor for the spread or an absolute-deviation fallback.
+- Re-check severity calibration (DEC-005) and detector precision.
 
 ---
 
@@ -238,6 +244,21 @@ Bar labels are off because they showed a segment's value, not the total.
 The timeline is now "Detections over time, top N cells", split by cell
 and following the Top N dropdown, so cells outside the top N are not
 shown. It is crowded at Top 50 and above.
+
+### CLS-017 — Synth generator injects causal RCA scenarios (was BKL-008)
+
+Closed 2026-12-01 (Week 6). `synth/scenarios.py` injects transport,
+hardware and configuration faults with their causes, labelled in
+`synth_truth`, plus decoy alarms and CM changes up to the HLD §7
+volumes; `mart_rca_evaluation` scores the hypotheses against them.
+
+The original target (hypotheses on at least 30% of incidents) was
+replaced: only 25 of 7,077 incidents touched an injected fault, so it
+could only be met by chance matches. New targets, at 100 cells × 30 days:
+right rule for at least 60% of injected windows, and chance matches on
+at most 2% of unrelated incidents. Three seeds gave 65–73% and 0.6–0.7%.
+Hardware faults alone reach only 47–58%. Follow-ups: BKL-015, BKL-016
+and BKL-017.
 
 ---
 

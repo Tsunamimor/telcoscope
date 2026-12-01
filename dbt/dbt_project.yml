@@ -40,6 +40,10 @@ seeds:
         description: text
         kpi_group: text
         unit: text
+    rca_expected_rules:
+      +column_types:
+        pattern_type: text
+        expected_rule_id: text
 
 vars:
   # Reference date — useful for incremental and freshness tests

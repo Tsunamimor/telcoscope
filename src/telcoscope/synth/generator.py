@@ -25,6 +25,7 @@ from telcoscope.synth.archetypes import (
     ArchetypeName,
     archetype_distribution,
 )
+from telcoscope.synth.scenarios import CounterMove, plan_decoys, plan_scenarios
 from telcoscope.synth.timeseries import (
     diurnal_factor,
     hourly_range,
@@ -120,8 +121,12 @@ def generate(
         rng=rng,
     )
 
-    # 4. Overlay anomalies onto PM
+    # 4. Overlay anomalies, then causal scenarios, onto PM
+    cells = dim_cell.to_dicts()
+    scenarios = plan_scenarios(cells=cells, days=num_days, start=start, existing=plan, seed=seed)
+    logger.info("Planned {} scenario labels", len(scenarios.anomalies))
     pm = _apply_anomalies(pm, plan)
+    pm = _apply_counter_moves(pm, scenarios.moves)
 
     # 5. FM alarms — some correlated with anomalies, some background noise
     fm = _generate_fm_alarms(dim_cell, plan, start, num_days, py_rng)
@@ -129,7 +134,19 @@ def generate(
     # 6. CM changes — sparse, occasional parameter tweaks
     cm = _generate_cm_changes(dim_cell, start, num_days, py_rng)
 
-    # 7. Truth table
+    # 7. Scenario causes, plus decoys up to the target volumes
+    decoy_alarms, decoy_changes = plan_decoys(
+        cells=cells,
+        days=num_days,
+        start=start,
+        num_alarms=len(fm) + len(scenarios.alarms),
+        num_cm_changes=len(cm) + len(scenarios.cm_changes),
+        seed=seed,
+    )
+    fm = _append_rows(fm, "alarm_uid", scenarios.alarms + decoy_alarms)
+    cm = _append_rows(cm, "change_uid", scenarios.cm_changes + decoy_changes)
+
+    # 8. Truth table
     truth = pl.DataFrame(
         [
             {
@@ -141,7 +158,7 @@ def generate(
                 "magnitude": a.magnitude,
                 "description": a.description,
             }
-            for a in plan.anomalies
+            for a in plan.anomalies + scenarios.anomalies
         ]
     )
 
@@ -401,7 +418,42 @@ def _apply_anomalies(pm: pl.DataFrame, plan: AnomalyPlan) -> pl.DataFrame:
     return pm
 
 
+def _apply_counter_moves(pm: pl.DataFrame, moves: list[CounterMove]) -> pl.DataFrame:
+    """Apply the scenarios' counter moves (they never overlap each other)."""
+    if not moves:
+        return pm
+    changes = pl.DataFrame(
+        [
+            {
+                "ts": ts,
+                "cell_id": m.cell_id,
+                "counter_id": COUNTERS[m.counter],
+                "_factor": float(m.factor),
+                "_offset": float(m.offset),
+            }
+            for m in moves
+            for ts in hourly_range(m.ts_start, (m.ts_end - m.ts_start) // timedelta(hours=1))
+        ]
+    )
+    return (
+        pm.join(changes, on=["ts", "cell_id", "counter_id"], how="left")
+        .with_columns(
+            (
+                pl.col("value") * pl.col("_factor").fill_null(1.0)
+                + pl.col("_offset").fill_null(0.0)
+            ).alias("value")
+        )
+        .select(pm.columns)
+    )
+
+
 # --- FM and CM -------------------------------------------------------------
+
+
+def _append_rows(df: pl.DataFrame, uid_column: str, rows: list[dict]) -> pl.DataFrame:
+    """Append ``rows`` to ``df``, numbering them on from its last uid."""
+    numbered = [{uid_column: uid, **row} for uid, row in enumerate(rows, start=len(df) + 1)]
+    return pl.DataFrame(df.to_dicts() + numbered, infer_schema_length=None)
 
 
 def _generate_fm_alarms(

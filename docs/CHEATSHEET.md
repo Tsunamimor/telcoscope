@@ -30,7 +30,10 @@ make dbt                    # deps + run + test (stg → int → marts)
 make detect                 # statistical + isolation_forest → analytics.anomalies
 make incidents              # group anomalies → analytics.incidents + webhook notify
 make rca                    # evaluate rules against incidents → analytics.rca_hypotheses
+cd dbt && dbt build --select mart_detector_evaluation mart_rca_evaluation && cd ..   # score the results
 ```
+
+Reseeding replaces the raw data, dims and `synth_truth` only. Truncate `analytics.anomalies`, `analytics.incidents` and `analytics.rca_hypotheses` as well, or old results stay alongside the new data.
 
 Each step is idempotent on its own — re-running `make incidents` or `make rca` with no upstream changes produces the same DB state.
 

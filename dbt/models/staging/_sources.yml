@@ -173,8 +173,25 @@ sources:
             tests:
               - accepted_values:
                   arguments:
-                    values: ['sudden_drop', 'slow_drift', 'correlated_outage']
+                    values:
+                      - sudden_drop
+                      - slow_drift
+                      - correlated_outage
+                      - transport_fault
+                      - hardware_fault
+                      - config_regression
                   
+      - name: rca_hypotheses
+        description: "Ranked RCA hypotheses per incident"
+        columns:
+          - name: incident_id
+            tests:
+              - not_null
+              - relationships:
+                  arguments:
+                    to: source('analytics', 'incidents')
+                    field: incident_id
+
       - name: incidents
         description: "Grouped anomaly incidents produced by the Week 4 grouper"
         columns:

@@ -327,7 +327,9 @@ stage, and what changed compared to the previous stage.
   `mart_kpi_enb_hourly`, plus two Week 4 marts —
   `mart_incidents_timeline` (view joining incidents to KPI values at
   ts_start and a 24h-baseline) and `mart_detector_evaluation`
-  (precision/recall per detector method vs `synth_truth`).
+  (precision/recall per detector method vs `synth_truth`) — and
+  `mart_rca_evaluation` (Week 6: RCA hypotheses vs the injected causal
+  scenarios).
 - **Shape.** Same grain as intermediate (one row per cell-hour) but
   columns are *KPIs*, not raw counters. 14 counter columns become 6
   KPI columns.
@@ -713,8 +715,9 @@ Derived tables produced by detection, grouping, and RCA.
   keyed on `(cell_id, ts_start)` with a UUID `incident_id` PK and
   a UNIQUE index on the composite key. Populated by
   `incidents/run.py`. Tracks `notified_at` for the webhook pass.
-- `synth_truth` — ground-truth labels for injected anomalies.
-  Populated by the synthetic generator at seed time.
+- `synth_truth` — ground-truth labels for injected anomalies and
+  causal scenarios (`synth/scenarios.py`). Populated by the synthetic
+  generator at seed time.
 - `rca_hypotheses` — ranked RCA hypotheses per incident, one row
   per `(incident_id, hypothesis_rank)`. FK-cascading from
   `incidents(incident_id)`. Evidence stored as JSONB with a
@@ -743,6 +746,14 @@ produced by dbt.
 - `mart_detector_evaluation` (table) — precision / recall /
   attempts per detector method vs `synth_truth`. Honest numbers,
   no hand-waving.
+- `mart_rca_evaluation` (table) — per causal scenario: cell windows
+  injected, detected, given the right rule, and given it first; plus
+  the chance-match rate on incidents unrelated to any injection.
+  The seed `rca_expected_rules` maps scenarios to rules. Targets on
+  100 cells × 30 days: right rule for at least 60% of windows, chance
+  matches at most 2%. The scenarios are built to the rules' own
+  patterns, so this measures the pipeline (detection, grouping, timing)
+  more than how well the rules fit a real network.
 
 ---
 

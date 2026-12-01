@@ -160,7 +160,7 @@ jobs:
 
       - name: dbt build (KPI marts — excludes evaluation)
         working-directory: dbt
-        run: dbt build --exclude mart_detector_evaluation
+        run: dbt build --exclude mart_detector_evaluation mart_rca_evaluation
 
       - name: Run detectors
         env:
@@ -184,6 +184,21 @@ jobs:
           POSTGRES_PASSWORD: telcoscope
           INCIDENT_WEBHOOK_URL: ""  # this step also notifies; never send from CI
         run: python -m telcoscope.incidents.run
+
+      - name: RCA
+        env:
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: 5432
+          POSTGRES_DB: telcoscope_test
+          POSTGRES_USER: telcoscope
+          POSTGRES_PASSWORD: telcoscope
+        run: python -m telcoscope.rca.run
+
+      - name: dbt build (RCA evaluation mart — needs hypotheses)
+        working-directory: dbt
+        run: |
+          dbt build --select mart_rca_evaluation
+          dbt show --select mart_rca_evaluation
 
       # lint-and-test skips the DB-driven tests (its database is empty);
       # here the pipeline has populated one, so a skip is a failure.

@@ -17,6 +17,15 @@ Pattern types:
   change (parameter tuning analogue, may not be a real anomaly).
 - ``intermittent_spike``: short, repeated spikes in a counter (ping-pong
   handover / CSL analogue).
+
+Causal scenarios (``telcoscope.synth.scenarios``) pair a KPI impact with the
+alarm or CM change that caused it, so RCA can be evaluated too:
+
+- ``transport_fault``: S1 alarm, then an accessibility drop on every cell of
+  one eNB.
+- ``hardware_fault``: hardware alarm, then an availability drop and a
+  drop-rate rise on one cell.
+- ``config_regression``: CM change, then a KPI drop on the same cell.
 """
 
 from __future__ import annotations
@@ -31,6 +40,9 @@ PatternType = Literal[
     "correlated_outage",
     "config_step_change",
     "intermittent_spike",
+    "transport_fault",
+    "hardware_fault",
+    "config_regression",
 ]
 
 
