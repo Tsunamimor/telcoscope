@@ -111,7 +111,53 @@
             ]
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "minor"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "yellow",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "major"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "orange",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "critical"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "red",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -132,7 +178,7 @@
           "showLegend": true
         },
         "orientation": "auto",
-        "showValue": "auto",
+        "showValue": "never",
         "stacking": "normal",
         "tooltip": {
           "mode": "single",
@@ -150,7 +196,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH top_cells AS (\r\n    SELECT cell_id\r\n    FROM dbt_dev_marts.mart_incidents_timeline\r\n    WHERE $__timeFilter(ts_start)\r\n      AND severity IN ($severity)\r\n    GROUP BY cell_id\r\n    ORDER BY SUM(detection_count) DESC\r\n    LIMIT ${top_n:raw}\r\n)\r\nSELECT m.cell_id::text  AS cell,\r\n       m.severity,\r\n       SUM(m.detection_count) AS total_detections\r\nFROM dbt_dev_marts.mart_incidents_timeline m\r\nJOIN top_cells t USING (cell_id)\r\nWHERE $__timeFilter(m.ts_start)\r\n  AND m.severity IN ($severity)\r\nGROUP BY m.cell_id, m.severity, m.detection_count\r\nORDER BY m.detection_count DESC;",
+          "rawSql": "WITH top_cells AS (\n    SELECT cell_id\n    FROM dbt_dev_marts.mart_incidents_timeline\n    WHERE $__timeFilter(ts_start)\n      AND severity IN ($severity)\n    GROUP BY cell_id\n    ORDER BY SUM(detection_count) DESC, cell_id\n    LIMIT ${top_n:raw}\n)\nSELECT m.cell_id::text AS cell,\n       SUM(m.detection_count) FILTER (WHERE m.severity = 'minor') AS minor,\n       SUM(m.detection_count) FILTER (WHERE m.severity = 'major') AS major,\n       SUM(m.detection_count) FILTER (WHERE m.severity = 'critical') AS critical\nFROM dbt_dev_marts.mart_incidents_timeline m\nJOIN top_cells t USING (cell_id)\nWHERE $__timeFilter(m.ts_start)\n  AND m.severity IN ($severity)\nGROUP BY m.cell_id\nORDER BY SUM(m.detection_count) DESC, m.cell_id;",
           "refId": "A",
           "sql": {
             "columns": [
@@ -171,7 +217,7 @@
           }
         }
       ],
-      "title": "Top ${top_n} cells by incident count (${severity:pipe})",
+      "title": "Top ${top_n} cells by detection count (${severity:pipe})",
       "type": "barchart"
     },
     {
@@ -221,7 +267,53 @@
             ]
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "minor"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "yellow",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "major"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "orange",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "critical"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "red",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -242,7 +334,7 @@
           "showLegend": true
         },
         "orientation": "auto",
-        "showValue": "auto",
+        "showValue": "never",
         "stacking": "normal",
         "tooltip": {
           "mode": "single",
@@ -260,7 +352,7 @@
           "editorMode": "code",
           "format": "table",
           "rawQuery": true,
-          "rawSql": "WITH top_cells AS (\r\n    SELECT cell_id\r\n    FROM dbt_dev_marts.mart_incidents_timeline\r\n    WHERE $__timeFilter(ts_start)\r\n      AND severity IN ($severity)\r\n    GROUP BY cell_id\r\n    ORDER BY COUNT(*) DESC\r\n    LIMIT ${top_n:raw}\r\n)\r\nSELECT m.cell_id::text AS cell,\r\n       m.severity,\r\n       COUNT(*)        AS incident_count\r\nFROM dbt_dev_marts.mart_incidents_timeline m\r\nJOIN top_cells t USING (cell_id)\r\nWHERE $__timeFilter(m.ts_start)\r\n  AND m.severity IN ($severity)\r\nGROUP BY m.cell_id, m.severity\r\nORDER BY incident_count DESC;",
+          "rawSql": "WITH top_cells AS (\n    SELECT cell_id\n    FROM dbt_dev_marts.mart_incidents_timeline\n    WHERE $__timeFilter(ts_start)\n      AND severity IN ($severity)\n    GROUP BY cell_id\n    ORDER BY COUNT(*) DESC, cell_id\n    LIMIT ${top_n:raw}\n)\nSELECT m.cell_id::text AS cell,\n       NULLIF(COUNT(*) FILTER (WHERE m.severity = 'minor'), 0) AS minor,\n       NULLIF(COUNT(*) FILTER (WHERE m.severity = 'major'), 0) AS major,\n       NULLIF(COUNT(*) FILTER (WHERE m.severity = 'critical'), 0) AS critical\nFROM dbt_dev_marts.mart_incidents_timeline m\nJOIN top_cells t USING (cell_id)\nWHERE $__timeFilter(m.ts_start)\n  AND m.severity IN ($severity)\nGROUP BY m.cell_id\nORDER BY COUNT(*) DESC, m.cell_id;",
           "refId": "A",
           "sql": {
             "columns": [
@@ -384,6 +476,7 @@
         "y": 8
       },
       "id": 2,
+      "interval": "1h",
       "options": {
         "legend": {
           "calcs": [],
@@ -407,7 +500,7 @@
           "editorMode": "code",
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT ts_start AS time,\r\n       cell_id  AS metric,\r\n       detection_count AS value\r\nFROM dbt_dev_marts.mart_incidents_timeline\r\nWHERE $__timeFilter(ts_start)\r\n  AND severity IN ($severity)\r\nORDER BY ts_start;",
+          "rawSql": "WITH top_cells AS (\n    SELECT cell_id\n    FROM dbt_dev_marts.mart_incidents_timeline\n    WHERE $__timeFilter(ts_start)\n      AND severity IN ($severity)\n    GROUP BY cell_id\n    ORDER BY SUM(detection_count) DESC, cell_id\n    LIMIT ${top_n:raw}\n)\nSELECT $__timeGroupAlias(m.ts_start, $__interval),\n       m.cell_id::text AS metric,\n       SUM(m.detection_count) AS value\nFROM dbt_dev_marts.mart_incidents_timeline m\nJOIN top_cells t USING (cell_id)\nWHERE $__timeFilter(m.ts_start)\n  AND m.severity IN ($severity)\nGROUP BY 1, m.cell_id\nORDER BY 1, m.cell_id;",
           "refId": "A",
           "sql": {
             "columns": [
@@ -428,7 +521,7 @@
           }
         }
       ],
-      "title": "Incident timeline (${severity:pipe})",
+      "title": "Detections over time, top ${top_n} cells (${severity:pipe})",
       "type": "timeseries"
     },
     {
