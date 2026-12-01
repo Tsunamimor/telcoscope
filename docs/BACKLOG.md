@@ -11,7 +11,7 @@
 | Field | Value |
 |---|---|
 | **Version** | v0.5 |
-| **Last updated** | 2026-11-28 |
+| **Last updated** | 2026-11-30 |
 | **Current week** | 5 — Day 2 complete (DEC-006 RCA engine shipped end-to-end on `wk5/day2-rca-engine`, 28 hypotheses firing across 4 rules on real data) |
 
 ---
@@ -172,6 +172,73 @@ changes stop ~1 day before the latest incident (42 total, latest
   non-info incidents, and `mart_detector_evaluation` gains an RCA
   equivalent (`mart_rca_evaluation`) comparing the ranked
   hypotheses against the injected scenario labels.
+
+---
+
+### BKL-009 — CI should run the DB-driven RCA tests
+
+**Opened:** 2026-11-30 (Week 6; promised in PR #5)
+**Priority:** Medium — CI coverage gap
+**Area:** `.github/workflows/ci.yml`, `tests/rca/conftest.py`
+
+**Context.** The `lint-and-test` job starts an empty TimescaleDB and never
+migrates or seeds it, so `tests/rca/conftest.py` skips the 10 DB-driven
+RCA tests: CI reports 31 passed, 10 skipped against 41 passed locally.
+Regressions in resolver SQL or hypothesis persistence can merge on a
+green build.
+
+**Actions when picked up:**
+- Populate the test DB before pytest: extensions and schemas, `alembic
+  upgrade head`, synth seed, dbt build, detect, incidents. The dbt step
+  is required because detect and the `kpi_pattern` resolver read
+  `dbt_dev_marts.mart_kpi_cell_hourly`.
+- Alternatively run the RCA tests at the end of the `dbt-build` job,
+  which already does all of this except incidents.
+- Keep `INCIDENT_WEBHOOK_URL` unset in CI, since the incidents step also
+  sends notifications.
+- Make CI fail if these tests skip, so the gap can't silently return.
+
+---
+
+### BKL-010 — RCA persistence tests delete real hypotheses
+
+**Opened:** 2026-11-30 (Week 6)
+**Priority:** Medium — silent data loss in the dev DB
+**Area:** `tests/rca/test_persistence.py`, `src/telcoscope/rca/persistence.py`
+
+**Context.** The tests run against whichever DB `settings` points at and
+borrow the most recent real incident. `persist_hypotheses` replaces that
+incident's rows and commits, then the `test_incident_id` teardown deletes
+them, so any real hypotheses it had are lost until `make rca` is rerun.
+The module docstring says the DB is left as found, which only holds when
+the incident had none (true of the current dev data).
+
+**Actions when picked up:**
+- Have the fixture insert its own throwaway incident and delete it on
+  teardown (`ON DELETE CASCADE` clears its hypotheses). Rolling back
+  isn't enough on its own because `persist_hypotheses` commits.
+- Alternatively use a dedicated test database.
+- Add a check that existing `rca_hypotheses` rows are unchanged by the
+  suite, and correct the docstring.
+
+---
+
+### BKL-011 — Raise the dbt version floor to 1.11
+
+**Opened:** 2026-11-30 (Week 6, follow-on from CLS-006)
+**Priority:** Low — unpinned installs already get a newer version
+**Area:** `pyproject.toml`
+
+**Context.** The `dbt` extra allows `dbt-core>=1.8`, but the nested
+`arguments:` test syntax doesn't compile on older versions. Tested with
+`dbt compile`: 1.8.9, 1.9.10, 1.10.4 and 1.10.5 fail; 1.11.0 succeeds.
+1.10.5 has the syntax behind `require_generic_test_arguments_property`,
+off by default; 1.11.0 turns it on by default.
+
+**Actions when picked up:**
+- Set `dbt-core>=1.11`. `dbt-postgres` is versioned separately, so don't
+  raise its floor to match without checking.
+- Confirm a clean install resolves and `dbt build` passes in CI.
 
 ---
 
