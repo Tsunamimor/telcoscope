@@ -67,7 +67,7 @@ dev = [
     "types-PyYAML>=6.0",
 ]
 dbt = [
-    "dbt-core>=1.8",
+    "dbt-core>=1.11.2",
     "dbt-postgres>=1.8",
 ]
 
