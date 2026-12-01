@@ -37,20 +37,25 @@ targets consecutive cell ids, which are on different eNBs.
 
 ---
 
-### BKL-017 — Statistical detector ignores KPIs with zero spread
+### BKL-018 — Minimum spread for every percentage KPI
 
 **Opened:** 2026-12-01 (Week 6)
-**Priority:** Medium — availability drops are mostly invisible
-**Area:** `src/telcoscope/detect/statistical.py`
+**Priority:** Medium — most incidents are detector noise
+**Area:** `src/telcoscope/detect/statistical.py`, DEC-005
 
-**Context.** When a KPI's MAD is 0 the detector scores 0, so any change
-from a constant baseline is missed. Cell availability is normally exactly
-100%, so it is never flagged: in a BKL-008 prototype only 10 of 30
-availability-only faults overlapped an incident.
+**Context.** A baseline has only 4–5 values, so its MAD is often tiny by
+chance and ordinary noise then scores high. BKL-017 replaced the spread
+only where the MAD is 0. In an offline trial (100 cells × 30 days, seeds
+42/1/7), a minimum of 0.1 points under every percentage KPI's MAD cut
+incidents from about 7,100 to 3,550 and raised precision from 7% to 10%,
+with recall at 99.6–100%. RCA was not run in that trial.
 
 **Actions when picked up:**
-- Add a floor for the spread or an absolute-deviation fallback.
-- Re-check severity calibration (DEC-005) and detector precision.
+- Choose the minimum per KPI, and re-tune the DEC-005 thresholds: existing
+  scores change (minor and above falls from 53% to 34% of detections).
+- Check RCA rates, and how many small faults drop out.
+- Decide how to clear stale rows: a rerun does not remove detections or
+  incidents that are no longer produced.
 
 ---
 
@@ -250,6 +255,18 @@ right-rule rate rose from 65–73% to 87–93%, and chance matches from
 0.6–0.7% to 0.8–0.9% (target at most 2%). Five other anchors were
 compared, including the worst and the densest detection; all scored
 lower. Stored hypotheses change only when `make rca` is rerun.
+
+### CLS-019 — Statistical detector scores zero-spread KPIs (was BKL-017)
+
+Closed 2026-12-01 (Week 6). A MAD of 0 scored 0, so availability drops were
+missed. The detector now uses a fixed spread there: 0.2 points for
+availability, 1.0 for the other percentage KPIs (DEC-005 amendment).
+Availability is also converted from Decimal, which would otherwise crash
+the detector. At 100 cells × 30 days over three seeds, hardware faults
+detected rose from 46–48 to 60 of 60, and the right-rule rate from
+87–93% to 96–99%, with no increase in unrelated incidents or chance
+matches. Existing detections keep their scores. A minimum spread for
+non-zero MADs is BKL-018.
 
 ---
 

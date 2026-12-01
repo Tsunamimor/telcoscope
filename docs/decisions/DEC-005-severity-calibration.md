@@ -74,6 +74,30 @@ production data, re-tuned nightly. Thresholds drift with the network
 as sites, software upgrades, and seasonal patterns change the noise
 floor.
 
+### Amendment (BKL-017): zero-spread baselines
+
+When the MAD of a (cell, hour-of-week) group is 0, the statistical
+detector divides by a fixed spread instead of scoring 0: 0.2 points for
+`cell_availability_pct`, 1.0 for the other percentage KPIs. Groups with a
+non-zero MAD score exactly as before. With the usual 100% baseline,
+severity then depends on the size of the availability drop alone:
+
+| Severity | Availability drop, from | Downtime in the hour |
+|---|---|---|
+| info | 1.04 points | 37 s |
+| minor | 2.08 points | 75 s |
+| major | 14.8 points | 8 min 54 s |
+| critical | 89.0 points | 53 min 22 s |
+
+The spreads were chosen to leave the thresholds above alone. With 0.1
+for availability about 2% of detections would be critical instead of
+about 1.6%; with 0.5 a 5-point drop would not reach minor. 0.1 for the
+other KPIs adds about 300 incidents, nearly all noise. A mean-absolute-
+deviation fallback was rejected: with five weeks of history it gives any
+single deviation a score of about 4, whatever its size, so none reaches
+minor. A floor under every MAD, not just under zero, raises precision a
+lot but rescales existing scores, so it would need new thresholds.
+
 ## Alternatives considered
 
 - **Unified minor = P50 across both detectors.** Rejected: makes IF
