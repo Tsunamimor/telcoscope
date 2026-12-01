@@ -26,6 +26,19 @@ _KPIS_TO_SCORE = [
     "cell_availability_pct",
 ]
 
+# Spread to use when a group's MAD is 0 (most of its history is identical), in
+# the KPI's own unit: percentage points. Without one, no deviation from a
+# constant baseline could score. Availability is normally exactly 100%, so it
+# takes a small value; the others are noisy, and a small value would flag that
+# noise. KPIs not listed here score 0 when their MAD is 0. See DEC-005.
+_ZERO_MAD_SPREAD: dict[str, float] = {
+    "rrc_conn_setup_sr": 1.0,
+    "erab_setup_sr": 1.0,
+    "erab_drop_rate": 1.0,
+    "intra_lte_ho_sr": 1.0,
+    "cell_availability_pct": 0.2,
+}
+
 
 class StatisticalDetector(Detector):
     """Seasonal modified-z-score detector.
@@ -81,19 +94,31 @@ class StatisticalDetector(Detector):
                 logger.warning("KPI {} not in dataframe — skipping", kpi)
                 continue
 
+            # Availability arrives as Decimal, which mixes with neither the
+            # other KPIs' floats nor JSON.
+            values = scored.with_columns(pl.col(kpi).cast(pl.Float64))
+
             # For each (cell, dow, hod) group, compute median and MAD
-            baselines = scored.group_by(["cell_id", "_dow", "_hod"]).agg(
+            baselines = values.group_by(["cell_id", "_dow", "_hod"]).agg(
                 pl.col(kpi).median().alias("_median"),
                 (pl.col(kpi) - pl.col(kpi).median()).abs().median().alias("_mad"),
             )
 
             # Join baselines back onto the raw data
-            enriched = scored.join(baselines, on=["cell_id", "_dow", "_hod"], how="left")
+            enriched = values.join(baselines, on=["cell_id", "_dow", "_hod"], how="left")
+
+            # The MAD, or the KPI's fallback when the MAD is 0
+            enriched = enriched.with_columns(
+                pl.when(pl.col("_mad") > 0)
+                .then(pl.col("_mad"))
+                .otherwise(pl.lit(_ZERO_MAD_SPREAD.get(kpi, 0.0)))
+                .alias("_spread")
+            )
 
             # Compute modified z-score
             enriched = enriched.with_columns(
-                pl.when(pl.col("_mad") > 0)
-                .then(_MZS_CONST * (pl.col(kpi) - pl.col("_median")) / pl.col("_mad"))
+                pl.when(pl.col("_spread") > 0)
+                .then(_MZS_CONST * (pl.col(kpi) - pl.col("_median")) / pl.col("_spread"))
                 .otherwise(0.0)
                 .alias("_z")
             )
@@ -118,6 +143,7 @@ class StatisticalDetector(Detector):
                     [
                         pl.col("_median").alias("baseline_median"),
                         pl.col("_mad").alias("baseline_mad"),
+                        pl.col("_spread").alias("baseline_spread"),
                         pl.col(kpi).alias("observed_value"),
                     ]
                 ).alias("context"),
