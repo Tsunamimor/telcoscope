@@ -175,31 +175,6 @@ changes stop ~1 day before the latest incident (42 total, latest
 
 ---
 
-### BKL-009 — CI should run the DB-driven RCA tests
-
-**Opened:** 2026-11-30 (Week 6; promised in PR #5)
-**Priority:** Medium — CI coverage gap
-**Area:** `.github/workflows/ci.yml`, `tests/rca/conftest.py`
-
-**Context.** The `lint-and-test` job starts an empty TimescaleDB and never
-migrates or seeds it, so `tests/rca/conftest.py` skips the 10 DB-driven
-RCA tests: CI reports 31 passed, 10 skipped against 41 passed locally.
-Regressions in resolver SQL or hypothesis persistence can merge on a
-green build.
-
-**Actions when picked up:**
-- Populate the test DB before pytest: extensions and schemas, `alembic
-  upgrade head`, synth seed, dbt build, detect, incidents. The dbt step
-  is required because detect and the `kpi_pattern` resolver read
-  `dbt_dev_marts.mart_kpi_cell_hourly`.
-- Alternatively run the RCA tests at the end of the `dbt-build` job,
-  which already does all of this except incidents.
-- Keep `INCIDENT_WEBHOOK_URL` unset in CI, since the incidents step also
-  sends notifications.
-- Make CI fail if these tests skip, so the gap can't silently return.
-
----
-
 ### BKL-011 — Raise the dbt version floor to 1.11
 
 **Opened:** 2026-11-30 (Week 6, follow-on from CLS-006)
@@ -299,6 +274,15 @@ disposable DB, where the old tests deleted a seeded hypothesis and the
 new ones kept it. CI still skips these tests until BKL-009. Don't run
 them alongside `make incidents` or `make rca`, or the guard can fail
 falsely.
+
+### CLS-008 — CI runs the DB-driven RCA tests (was BKL-009)
+
+Closed 2026-12-01 (Week 6). The `dbt-build` job now groups incidents after
+detection and runs `tests/rca` against the populated database with
+`REQUIRE_DB_TESTS=1`, which turns any skip there into a failure.
+`lint-and-test` still reports 10 skips because its database is empty by
+design. The resolver smoke tests accept "no match", so this catches
+broken SQL rather than wrong results.
 
 ---
 
