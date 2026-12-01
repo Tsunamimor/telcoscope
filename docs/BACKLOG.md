@@ -68,27 +68,6 @@ changes stop ~1 day before the latest incident (42 total, latest
 
 ---
 
-### BKL-014 — Incidents Ops charts misrepresent their data
-
-**Opened:** 2026-12-01 (Week 6)
-**Priority:** Low — dashboard correctness
-**Area:** `infra/grafana/dashboards/incidents_ops.json`
-
-**Context.** Found by rendering the dashboard against a copy of the dev
-incidents. All three faults predate CLS-015.
-
-**Actions when picked up:**
-- "Incident timeline": `cell_id AS metric` is numeric, so Grafana plots it
-  as a second value instead of splitting by cell. Casting to text splits
-  it, but about 100 cells would be crowded; choose what to show first.
-- Top-left "Top N cells by incident count": it plots
-  `SUM(detection_count)`, so the title is wrong, and it groups by
-  `detection_count`, so each cell is split across many bars.
-- Both "Top N" charts: each cell's severities appear as separate,
-  identical-looking bars. Pivot by severity.
-
----
-
 ## 2. Recently closed
 
 ### CLS-001 — Alembic migration path corrected
@@ -246,10 +225,19 @@ in `methods` when both detectors fired. The planned coloured cell was
 not visible in Grafana 11.2, because the table's row colouring
 (`applyToRow` on `occurrences_in_top50`) takes precedence, so a text
 marker is used. Not mirrored on the timeline, which does not show
-separate incidents properly (see BKL-014). The dashboard is now titled
+separate incidents properly (since reworked: CLS-016). The dashboard is now titled
 "Incidents Ops". A follow-up the same day removed the malformed "All"
 severity value, which broke the SQL of three charts, and widened the
 default range from 90 to 180 days.
+
+### CLS-016 — Incidents Ops charts corrected (was BKL-014)
+
+Closed 2026-12-01 (Week 6). Both "Top N" charts show one bar per cell,
+stacked by severity; the top-left one is retitled "by detection count".
+Bar labels are off because they showed a segment's value, not the total.
+The timeline is now "Detections over time, top N cells", split by cell
+and following the Top N dropdown, so cells outside the top N are not
+shown. It is crowded at Top 50 and above.
 
 ---
 
