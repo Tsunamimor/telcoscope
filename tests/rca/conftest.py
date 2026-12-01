@@ -12,13 +12,11 @@ marks the 10 DB-dependent tests to skip with a clear reason if the
 table isn't populated. Pure-unit tests (rule-loading, monkeypatched
 engine logic, the KPI allow-list guard) run unchanged.
 
-Set ``REQUIRE_DB_TESTS=1`` to turn any skip in this directory into a
-failure. CI's ``dbt-build`` job does this, having populated the database.
+``REQUIRE_DB_TESTS=1`` turns these skips into failures (see
+``tests/conftest.py``).
 """
 
 from __future__ import annotations
-
-import os
 
 import psycopg
 import pytest
@@ -70,14 +68,3 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if item.name in _DB_TEST_NAMES:
             item.add_marker(skip)
-
-
-@pytest.hookimpl(wrapper=True)
-def pytest_runtest_makereport(item, call):
-    """Report skips as failures when REQUIRE_DB_TESTS=1."""
-    report = yield
-    required = os.getenv("REQUIRE_DB_TESTS") == "1"
-    if required and report.skipped and not hasattr(report, "wasxfail"):
-        report.outcome = "failed"
-        report.longrepr = f"skipped, but REQUIRE_DB_TESTS=1: {report.longrepr[2]}"
-    return report

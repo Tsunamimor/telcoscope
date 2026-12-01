@@ -185,9 +185,9 @@ jobs:
           INCIDENT_WEBHOOK_URL: ""  # this step also notifies; never send from CI
         run: python -m telcoscope.incidents.run
 
-      # lint-and-test skips the DB-driven RCA tests (its database is empty);
+      # lint-and-test skips the DB-driven tests (its database is empty);
       # here the pipeline has populated one, so a skip is a failure.
-      - name: RCA tests against the populated database
+      - name: DB-driven tests against the populated database
         env:
           POSTGRES_HOST: localhost
           POSTGRES_PORT: 5432
@@ -195,4 +195,4 @@ jobs:
           POSTGRES_USER: telcoscope
           POSTGRES_PASSWORD: telcoscope
           REQUIRE_DB_TESTS: "1"
-        run: pytest tests/rca -v --no-cov
+        run: pytest tests/rca tests/detect -v --no-cov

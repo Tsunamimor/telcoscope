@@ -154,6 +154,8 @@ Same KPIs aggregated to eNB level.
 | kpi_value | double precision | The actual KPI value at the time |
 | baseline | double precision | Expected value |
 
+Unique on `(ts, cell_id, kpi_name, method)`, the upsert key for reruns.
+
 #### `incidents`
 
 | Column | Type | Notes |

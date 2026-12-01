@@ -14,6 +14,7 @@ from sqlalchemy import (
     BigInteger,
     Double,
     ForeignKey,
+    Index,
     Integer,
     PrimaryKeyConstraint,
     Text,
@@ -165,7 +166,17 @@ class Anomaly(Base):
     """One detected anomaly from any detection method."""
 
     __tablename__ = "anomalies"
-    __table_args__ = {"schema": "analytics"}
+    __table_args__ = (
+        Index(
+            "uq_anomalies_ts_cell_kpi_method",
+            "ts",
+            "cell_id",
+            "kpi_name",
+            "method",
+            unique=True,
+        ),
+        {"schema": "analytics"},
+    )
 
     anomaly_uid: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     ts: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)

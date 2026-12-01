@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime
 
 import pytest
@@ -32,3 +33,17 @@ def sample_incident() -> dict:
         "neighbour_anomalies": [],
         "cell_context": {"archetype": "urban", "enb_id": 7},
     }
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """Report skips as failures when REQUIRE_DB_TESTS=1.
+
+    CI's ``dbt-build`` job sets it, having populated the database.
+    """
+    report = yield
+    required = os.getenv("REQUIRE_DB_TESTS") == "1"
+    if required and report.skipped and not hasattr(report, "wasxfail"):
+        report.outcome = "failed"
+        report.longrepr = f"skipped, but REQUIRE_DB_TESTS=1: {report.longrepr[2]}"
+    return report
