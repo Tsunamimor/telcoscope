@@ -7,11 +7,13 @@ telecoms KPI data (many rows per cell, seasonal, mostly-clean).
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 import polars as pl
 from loguru import logger
 from sklearn.ensemble import IsolationForest
 
-from telcoscope.detect.base import DETECTION_SCHEMA, Detector, score_to_severity
+from telcoscope.detect.base import DETECTION_SCHEMA, Detector
 
 _FEATURE_COLS = [
     "rrc_conn_setup_sr",
@@ -22,20 +24,20 @@ _FEATURE_COLS = [
     "cell_availability_pct",
 ]
 
-# For IF, we invert scores so that positive = more anomalous, matching
-# the statistical detector's convention. sklearn's decision_function
-# returns positive for normal, negative for anomalous — we flip.
-_SEVERITY_THRESHOLDS = {
-    "minor": 0.030,
-    "major": 0.059,
-    "critical": 0.093,
-}
-
 
 class IsolationForestDetector(Detector):
     """Isolation Forest applied to the KPI marts, one model per cell type."""
 
     method_name = "isolation_forest"
+
+    # For IF, we invert scores so that positive = more anomalous, matching
+    # the statistical detector's convention. sklearn's decision_function
+    # returns positive for normal, negative for anomalous — we flip.
+    _SEVERITY_THRESHOLDS: ClassVar[dict[str, float]] = {
+        "minor": 0.030,
+        "major": 0.059,
+        "critical": 0.093,
+    }
 
     def __init__(
         self,
@@ -115,7 +117,7 @@ class IsolationForestDetector(Detector):
             pl.col("_score").alias("score"),
             pl.col("_score")
             .map_elements(
-                lambda s: score_to_severity(s, _SEVERITY_THRESHOLDS),
+                self._score_to_severity,
                 return_dtype=pl.Utf8,
             )
             .alias("severity"),

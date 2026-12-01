@@ -6,10 +6,12 @@ window of same-hour-of-week values from the previous N weeks.
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 import polars as pl
 from loguru import logger
 
-from telcoscope.detect.base import DETECTION_SCHEMA, Detector, score_to_severity
+from telcoscope.detect.base import DETECTION_SCHEMA, Detector
 
 # Modified z-score constant — Iglewicz-Hoaglin
 _MZS_CONST = 0.6745
@@ -23,16 +25,6 @@ _KPIS_TO_SCORE = [
     "dl_user_throughput_kbps",
     "cell_availability_pct",
 ]
-
-# Threshold bands for severity based on score distribution percentiles (tuned by querying analytics.anomolies:
-#   minor    ≈ P50  — common detections (half the alerts)
-#   major    ≈ P90  — notable, worth looking at (top 10%)
-#   critical ≈ P99  — genuinely rare, likely real incidents (top 1%)
-_SEVERITY_THRESHOLDS = {
-    "minor": 7.0,
-    "major": 50.0,
-    "critical": 300.0,
-}
 
 
 class StatisticalDetector(Detector):
@@ -49,6 +41,16 @@ class StatisticalDetector(Detector):
     """
 
     method_name = "statistical"
+
+    # Threshold bands for severity based on score distribution percentiles (tuned by querying analytics.anomolies:
+    #   minor    ≈ P50  — common detections (half the alerts)
+    #   major    ≈ P90  — notable, worth looking at (top 10%)
+    #   critical ≈ P99  — genuinely rare, likely real incidents (top 1%)
+    _SEVERITY_THRESHOLDS: ClassVar[dict[str, float]] = {
+        "minor": 7.0,
+        "major": 50.0,
+        "critical": 300.0,
+    }
 
     def __init__(
         self,
@@ -108,7 +110,7 @@ class StatisticalDetector(Detector):
                 pl.col("_z").alias("score"),
                 pl.col("_z")
                 .map_elements(
-                    lambda z: score_to_severity(z, _SEVERITY_THRESHOLDS),
+                    self._score_to_severity,
                     return_dtype=pl.Utf8,
                 )
                 .alias("severity"),

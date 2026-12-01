@@ -18,28 +18,6 @@
 
 ## 1. Open items
 
-### BKL-003 — Move `_score_to_severity` to `base.py`
-
-**Opened:** 2026-10-08 (Week 3)
-**Priority:** Low — cosmetic refactor
-**Area:** `src/telcoscope/detect/base.py`
-
-**Context.** `_score_to_severity` is implemented identically in both
-`statistical.py` and `isolation.py`. The `_SEVERITY_THRESHOLDS` dict is
-correctly per-subclass (different score scales), but the comparison
-method is boilerplate.
-
-**Actions when picked up:**
-- Add `_score_to_severity(self, score)` to the `Detector` abstract base,
-  reading from `self._SEVERITY_THRESHOLDS`.
-- Mark `_SEVERITY_THRESHOLDS` as the ABC's required class attribute (type
-  hint, no default).
-- Delete the duplicated method from both subclasses.
-- No behaviour change expected — covered by the existing detector
-  smoke tests.
-
----
-
 ### BKL-005 — Highlight dual-method confirmed incidents in Grafana
 
 **Opened:** 2026-10-21 (Week 4 Day 3)
@@ -261,6 +239,17 @@ migration refuses to run if duplicates exist: truncate
 `analytics.anomalies`, upgrade, then rerun detect. An upsert doesn't
 remove detections a later run no longer produces, so truncate before
 rerunning after a threshold or model change.
+
+### CLS-011 — Severity mapping moved onto `Detector` (was BKL-003)
+
+Closed 2026-12-01 (Week 6). The item's premise was wrong: the mapping was
+never duplicated (`base.py` had one shared function from the start), and
+the smoke tests it cited didn't exist. The real gap was that thresholds
+were module globals, although DEC-003 says each detector class owns
+them. `_SEVERITY_THRESHOLDS` is now a class attribute read by
+`Detector._score_to_severity`, with unit tests pinning the bands.
+Detector output is unchanged on all 22,314 dev detections. A missing
+threshold now raises instead of falling back to 5/7/10.
 
 ---
 
