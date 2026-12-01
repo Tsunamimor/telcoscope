@@ -174,3 +174,25 @@ jobs:
       - name: dbt build (evaluation mart — needs anomalies)
         working-directory: dbt
         run: dbt build --select mart_detector_evaluation
+
+      - name: Group incidents
+        env:
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: 5432
+          POSTGRES_DB: telcoscope_test
+          POSTGRES_USER: telcoscope
+          POSTGRES_PASSWORD: telcoscope
+          INCIDENT_WEBHOOK_URL: ""  # this step also notifies; never send from CI
+        run: python -m telcoscope.incidents.run
+
+      # lint-and-test skips the DB-driven RCA tests (its database is empty);
+      # here the pipeline has populated one, so a skip is a failure.
+      - name: RCA tests against the populated database
+        env:
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: 5432
+          POSTGRES_DB: telcoscope_test
+          POSTGRES_USER: telcoscope
+          POSTGRES_PASSWORD: telcoscope
+          REQUIRE_DB_TESTS: "1"
+        run: pytest tests/rca -v --no-cov
