@@ -11,7 +11,7 @@
 | Field | Value |
 |---|---|
 | **Version** | v0.5 |
-| **Last updated** | 2026-11-30 |
+| **Last updated** | 2026-12-01 |
 | **Current week** | 5 — Day 2 complete (DEC-006 RCA engine shipped end-to-end on `wk5/day2-rca-engine`, 28 hypotheses firing across 4 rules on real data) |
 
 ---
@@ -200,29 +200,6 @@ green build.
 
 ---
 
-### BKL-010 — RCA persistence tests delete real hypotheses
-
-**Opened:** 2026-11-30 (Week 6)
-**Priority:** Medium — silent data loss in the dev DB
-**Area:** `tests/rca/test_persistence.py`, `src/telcoscope/rca/persistence.py`
-
-**Context.** The tests run against whichever DB `settings` points at and
-borrow the most recent real incident. `persist_hypotheses` replaces that
-incident's rows and commits, then the `test_incident_id` teardown deletes
-them, so any real hypotheses it had are lost until `make rca` is rerun.
-The module docstring says the DB is left as found, which only holds when
-the incident had none (true of the current dev data).
-
-**Actions when picked up:**
-- Have the fixture insert its own throwaway incident and delete it on
-  teardown (`ON DELETE CASCADE` clears its hypotheses). Rolling back
-  isn't enough on its own because `persist_hypotheses` commits.
-- Alternatively use a dedicated test database.
-- Add a check that existing `rca_hypotheses` rows are unchanged by the
-  suite, and correct the docstring.
-
----
-
 ### BKL-011 — Raise the dbt version floor to 1.11
 
 **Opened:** 2026-11-30 (Week 6, follow-on from CLS-006)
@@ -311,6 +288,17 @@ warning gone, 61 → 66 tests passing. The 5 extra are
 `dim_enb.vendor_id` → `dim_vendor`, previously a silent no-op, plus
 `unique`/`not_null` on both `dim_vendor` columns; kwargs and compiled
 SQL of the other 61 are unchanged.
+
+### CLS-007 — RCA persistence tests isolated from real data (was BKL-010)
+
+Closed 2026-12-01 (Week 6). The tests borrowed the latest real incident and
+deleted its `rca_hypotheses`. Each now inserts and deletes its own
+throwaway incident (`cell_id = -1`), and a guard fails any test that
+changes other `incidents` or `rca_hypotheses` rows. Checked against a
+disposable DB, where the old tests deleted a seeded hypothesis and the
+new ones kept it. CI still skips these tests until BKL-009. Don't run
+them alongside `make incidents` or `make rca`, or the guard can fail
+falsely.
 
 ---
 

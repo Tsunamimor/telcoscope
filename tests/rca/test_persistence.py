@@ -1,13 +1,11 @@
 """Integration tests for RCA hypothesis persistence.
 
-These write and read ``analytics.rca_hypotheses`` against the live DB
-using a real ``incident_id`` picked from ``analytics.incidents``. The
-``test_incident_id`` fixture deletes any hypothesis rows it produced
-during teardown, so a failing test still leaves the DB in the state
-it found.
+These write and read ``analytics.rca_hypotheses`` against the live DB,
+using a throwaway incident that each test inserts and deletes, so real
+incidents and hypotheses are never touched. ``persist_hypotheses``
+commits, so rolling back would not be enough to isolate it.
 
-Suite skips when ``analytics.incidents`` is empty — run
-``make incidents`` first in that case.
+Skipped when ``analytics.incidents`` is empty (see ``conftest.py``).
 """
 
 from __future__ import annotations
@@ -19,6 +17,27 @@ from telcoscope.config import settings
 from telcoscope.rca.engine import Hypothesis
 from telcoscope.rca.persistence import persist_hypotheses
 
+# No real cell has a negative id, so this marks rows as ours.
+_TEST_CELL_ID = -1
+
+
+def _delete_test_incidents(conn):
+    """Delete throwaway incidents; ON DELETE CASCADE clears hypotheses."""
+    conn.rollback()  # a failed test may have left the transaction aborted
+    conn.execute("DELETE FROM analytics.incidents WHERE cell_id = %s", (_TEST_CELL_ID,))
+    conn.commit()
+
+
+def _snapshot(conn):
+    """Return every real incident and hypothesis row."""
+    rows = {}
+    for table in ("incidents", "rca_hypotheses"):
+        rows[table] = conn.execute(
+            f"SELECT t::text FROM analytics.{table} t ORDER BY t::text"
+        ).fetchall()
+    conn.rollback()  # don't hold a transaction open
+    return rows
+
 
 @pytest.fixture(scope="module")
 def conn():
@@ -27,32 +46,41 @@ def conn():
         yield c
 
 
+@pytest.fixture(autouse=True)
+def existing_rows_unchanged(conn):
+    """Fail any test that changes rows it doesn't own."""
+    _delete_test_incidents(conn)  # leftovers from a killed run
+    before = _snapshot(conn)
+    yield
+    _delete_test_incidents(conn)
+    after = _snapshot(conn)
+    for table, rows in before.items():
+        # Compare outside the assert: a diff of thousands of rows is unreadable.
+        unchanged = rows == after[table]
+        assert unchanged, f"test changed existing rows in analytics.{table}"
+
+
 @pytest.fixture
-def test_incident_id(conn):
-    """Pick a real incident_id, clean up rca_hypotheses for it on teardown."""
-    with conn.cursor() as cur:
-        cur.execute(
-            """
-            SELECT incident_id
-            FROM analytics.incidents
-            ORDER BY ts_start DESC
-            LIMIT 1
-            """
-        )
-        row = cur.fetchone()
-    if row is None:
-        pytest.skip("No incidents in analytics.incidents — run `make incidents` first.")
-    incident_id = str(row[0])
+def test_incident_id(conn, existing_rows_unchanged):
+    """Insert a throwaway incident; ``existing_rows_unchanged`` removes it.
 
-    yield incident_id
-
-    # Teardown: drop any hypotheses the test created for this incident.
-    with conn.cursor() as cur:
-        cur.execute(
-            "DELETE FROM analytics.rca_hypotheses WHERE incident_id = %s",
-            (incident_id,),
+    It is dated 1970 so "latest incident" queries ignore it, and already
+    marked notified so the notifier never sends it.
+    """
+    (incident_id,) = conn.execute(
+        """
+        INSERT INTO analytics.incidents (
+            cell_id, ts_start, ts_end, status, severity,
+            detection_count, methods, notified_at
+        ) VALUES (
+            %s, 'epoch', 'epoch', 'closed', 'info', 1, '{statistical}', NOW()
         )
+        RETURNING incident_id
+        """,
+        (_TEST_CELL_ID,),
+    ).fetchone()
     conn.commit()
+    return str(incident_id)
 
 
 def _make_hypothesis(rule_id: str, confidence: float) -> Hypothesis:
