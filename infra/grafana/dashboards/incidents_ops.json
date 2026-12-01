@@ -547,6 +547,7 @@
         "type": "grafana-postgresql-datasource",
         "uid": "${DS_TELCOSCOPE-POSTGRES}"
       },
+      "description": "Methods marked 🔵 when both detectors fired on the same incident",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -610,6 +611,29 @@
                     }
                   ]
                 }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "methods"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "options": {
+                      "pattern": "/^(?=.*\\bstatistical\\b)(?=.*\\bisolation_forest\\b).*$/",
+                      "result": {
+                        "index": 0,
+                        "text": "🔵 both detectors"
+                      }
+                    },
+                    "type": "regex"
+                  }
+                ]
               }
             ]
           }
@@ -746,7 +770,7 @@
   },
   "timepicker": {},
   "timezone": "browser",
-  "title": "Open incidents by severity (stat)",
+  "title": "Incidents Ops",
   "uid": "ag1w2aaohto1sc",
   "version": 10,
   "weekStart": ""
