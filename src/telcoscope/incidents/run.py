@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import sys
+
 import psycopg
 from loguru import logger
 from psycopg.rows import dict_row
 
 from telcoscope.config import settings
 from telcoscope.incidents.grouper import group_anomalies
-from telcoscope.incidents.notifier import notify
+from telcoscope.incidents.notifier import WebhookVerificationError, notify, verify_endpoint
 from telcoscope.incidents.persistence import write_incidents
 
 _QUERY_ANOMALIES = """
@@ -56,16 +58,27 @@ def main() -> None:
     logger.info("Upserted {} incidents", written)
 
     # 2. Notify any unnotified incidents (both newly opened and prior retry failures)
-    notify_unnotified(dsn)
+    try:
+        notify_unnotified(dsn)
+    except WebhookVerificationError as e:
+        logger.error("Webhook not verified, nothing sent or marked notified: {}", e)
+        sys.exit(1)
 
 
 def notify_unnotified(dsn: str) -> None:
-    """Fetch incidents with notified_at IS NULL, notify, then mark."""
+    """Fetch incidents with notified_at IS NULL, notify, then mark.
+
+    Verifies the webhook first if anything is pending, so a wrong URL
+    can't mark incidents as notified.
+    """
     with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
         cur.execute(_QUERY_UNNOTIFIED)
         pending = cur.fetchall()
 
         logger.info("Found {} unnotified incidents", len(pending))
+
+        if pending:
+            verify_endpoint()
 
         sent = 0
         for incident in pending:

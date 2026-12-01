@@ -637,10 +637,12 @@ by changing one config entry.
 ### Alerting (`src/telcoscope/incidents/notifier.py`)
 
 **Owns.** Getting incidents from `analytics.incidents` to a human
-via an HTTPS JSON webhook. Env-var configurable rate-limit
-(`INCIDENT_NOTIFY_SLEEP_SECONDS`) and per-run cap
-(`INCIDENT_NOTIFY_MAX_PER_RUN`), idempotent on `notified_at` so
-only unseen incidents are posted. Validated end-to-end in Week 4
+via an HTTPS JSON webhook, idempotent on `notified_at` so only
+unseen incidents are posted. A rate limit and per-run cap are planned
+but not implemented (BKL-012). Before sending, it pings the endpoint
+and requires a response header only the real one sends
+(`INCIDENT_WEBHOOK_VERIFY_HEADER`, default `X-Wh-Request-Id`; set it
+empty for endpoints such as Slack that send none). Validated end-to-end in Week 4
 against a self-hosted `tarampampam/webhook-tester` on a Synology
 NAS — any JSON-accepting endpoint works (Slack incoming webhooks,
 PagerDuty events API, ServiceNow, etc.).
@@ -649,9 +651,7 @@ PagerDuty events API, ServiceNow, etc.).
 (severity-based routing is on the backlog).
 
 **Extension shape.** New notifiers implement the same simple
-contract (`notify(payload) -> bool`). BKL-006 is open on
-verifying the webhook endpoint identity — today a 2xx is trusted
-even if the endpoint is a catch-all.
+contract (`notify(payload) -> bool`).
 
 ### Presentation (`apps/streamlit/`, `apps/api/`, `infra/grafana/`)
 

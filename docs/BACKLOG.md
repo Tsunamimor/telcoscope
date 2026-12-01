@@ -45,40 +45,6 @@ make dual-confirmed incidents jump out at a glance.
 
 ---
 
-### BKL-006 — Notifier should verify the webhook endpoint, not just trust 2xx
-
-**Opened:** 2026-10-28 (Week 4 Day 4)
-**Priority:** Low — silent-failure guard
-**Area:** `src/telcoscope/incidents/notifier.py` + `run.py`
-
-**Context.** `notify()` currently treats any 2xx response as success and
-marks `notified_at`. Catch-all webhook testers (webhook.site,
-tarampampam/webhook-tester, and most mock servers) return `200 "Hello,
-world!"` to **any** path — including wrong UUIDs. Surfaced in Week 4
-Day 4 when a typo-ed `INCIDENT_WEBHOOK_URL` (placeholder `abc123def456`
-rather than the real session UUID) caused the pipeline to report
-`7077 sent, 0 skipped` while every payload went into the void and
-nothing appeared on the Synology webhook-tester UI. The DB state was
-corrupted — all 7077 incidents marked notified — and had to be reset
-with `UPDATE analytics.incidents SET notified_at = NULL`.
-
-**Actions when picked up:**
-- Add a startup self-check in `run.py`: before draining, POST a sentinel
-  payload (e.g. `{"ping": true, "sentinel": "<uuid>"}`) and verify the
-  response body or headers contain something only the real endpoint
-  would echo (webhook-tester reflects the request ID in the response).
-- Alternative: for internal endpoints, call a known health route
-  (`/healthz`, `/`) that returns something distinctive before trusting
-  the webhook path.
-- If the self-check fails, exit before touching `notified_at` — fail
-  loudly rather than silently mark 7000 incidents as sent.
-- Log a one-line reminder when `INCIDENT_WEBHOOK_URL` matches common
-  known-bad patterns (contains `abc123`, `example.com`,
-  `your-uuid-here`, etc.) — defence against copying placeholder values
-  from docs.
-
----
-
 ### BKL-008 — Synth generator should inject correlated RCA scenarios
 
 **Opened:** 2026-11-27 (Week 5 Day 2 close)
@@ -126,6 +92,44 @@ changes stop ~1 day before the latest incident (42 total, latest
   non-info incidents, and `mart_detector_evaluation` gains an RCA
   equivalent (`mart_rca_evaluation`) comparing the ranked
   hypotheses against the injected scenario labels.
+
+---
+
+### BKL-012 — Notifier rate limit and per-run cap don't exist
+
+**Opened:** 2026-12-01 (Week 6, found during BKL-006)
+**Priority:** Medium — one run can flood the webhook
+**Area:** `src/telcoscope/incidents/notifier.py` + `run.py`
+
+**Context.** The Week 4 retro says `INCIDENT_NOTIFY_SLEEP_SECONDS`
+(default 0.5) and `INCIDENT_NOTIFY_MAX_PER_RUN` (default 100) were added
+after webhook.site returned 429s, and ARCHITECTURE and the cheatsheet
+described them as working. No commit has ever had them in `src`.
+`make incidents` sends everything pending, unthrottled.
+
+**Actions when picked up:**
+- Implement both variables with the documented defaults, and log how
+  many incidents the cap left pending.
+- Add tests, and restore the two entries in the cheatsheet and
+  ARCHITECTURE.
+
+---
+
+### BKL-013 — An interrupted notify run forgets what it sent
+
+**Opened:** 2026-12-01 (Week 6, found during BKL-006)
+**Priority:** Medium — duplicate notifications
+**Area:** `src/telcoscope/incidents/run.py`
+
+**Context.** `notify_unnotified` marks incidents inside one transaction
+that commits when the loop ends. If the run is interrupted or crashes,
+every mark rolls back, so the next run resends incidents that were
+already delivered.
+
+**Actions when picked up:**
+- Commit after each successful send, so at most one incident can be
+  resent.
+- Add a test that interrupts the loop and checks earlier marks persist.
 
 ---
 
@@ -250,6 +254,18 @@ them. `_SEVERITY_THRESHOLDS` is now a class attribute read by
 `Detector._score_to_severity`, with unit tests pinning the bands.
 Detector output is unchanged on all 22,314 dev detections. A missing
 threshold now raises instead of falling back to 5/7/10.
+
+### CLS-012 — Notifier verifies the webhook endpoint (was BKL-006)
+
+Closed 2026-12-01 (Week 6). When incidents are pending, `make incidents`
+first pings the webhook and requires a 2xx carrying
+`INCIDENT_WEBHOOK_VERIFY_HEADER` (default `X-Wh-Request-Id`) and no
+`X-Wh-Created-Automatically`. If that fails it exits 1 with nothing sent
+or marked notified. Endpoints that send no such header (Slack, for
+example) need another header name, or an empty value to opt out.
+Tested against a local stub, not a real webhook-tester: the header names
+come from its source. A wrong URL that is another live session still
+passes.
 
 ---
 
