@@ -56,8 +56,8 @@ per_scenario as (
         coalesce(scenario, 'all') as scenario,
         count(*) as injected,
         count(incident_id) as detected,
-        -- the rules only look before an incident's start, so one that noise
-        -- opened before the fault cannot see the cause
+        -- incidents that noise opened before the fault; the engine tries each
+        -- detection time, so it can still find a cause after the incident start
         count(*) filter (where incident_start < window_start) as opened_early,
         count(expected_rule_rank) as right_rule,
         count(*) filter (where expected_rule_rank = 1) as ranked_first

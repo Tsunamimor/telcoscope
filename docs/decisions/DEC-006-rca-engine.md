@@ -133,6 +133,12 @@ neighbours). Both components clipped to [0, 1] and the product
 clipped again, so confidence is always a well-defined probability-ish
 value in [0, 1].
 
+**Anchor time (amended 2026-12-01, CLS-018).** Triggers are evaluated at
+every detection time in the incident, not only at `ts_start`, and each
+rule keeps its strongest match (earliest on a tie). All of a rule's
+triggers must match at the same time. Detector noise can open an incident
+before the real fault, which hid the cause from a `ts_start`-only search.
+
 ---
 
 ## 4. Alternatives considered

@@ -12,6 +12,7 @@ and persistence of hypotheses live in ``incidents.rca_run`` /
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ from loguru import logger
 from psycopg import Connection
 
 from telcoscope.rca.schema import Rule, RuleLibrary
-from telcoscope.rca.triggers import resolve
+from telcoscope.rca.triggers import MatchResult, resolve
 
 DEFAULT_RULES_PATH = Path(__file__).parent / "rules.yaml"
 DEFAULT_TOP_N = 5
@@ -37,7 +38,7 @@ class Hypothesis:
             ``rule.confidence * min(trigger strengths)``. Stored in
             ``analytics.rca_hypotheses.confidence``.
         evidence: JSONB payload for
-            ``analytics.rca_hypotheses.evidence``. Contains two keys:
+            ``analytics.rca_hypotheses.evidence``. Contains three keys:
 
             - ``rule_snapshot``: the rule's human-readable fields at
               generation time (``name``, ``likely_cause``,
@@ -47,6 +48,8 @@ class Hypothesis:
             - ``triggers``: a list of per-trigger evidence dicts, each
               tagged with its ``type``, in the order they appear on
               the rule.
+            - ``anchor_ts``: the detection time the triggers matched at.
+              Trigger evidence such as ``delta_minutes`` is relative to it.
     """
 
     rule_id: str
@@ -69,6 +72,18 @@ def load_rules(path: Path | str = DEFAULT_RULES_PATH) -> RuleLibrary:
     return library
 
 
+def _match_rule(incident: dict[str, Any], rule: Rule, conn: Connection) -> list[MatchResult] | None:
+    """Resolve every trigger, or return None if any does not match."""
+    matches = []
+    for trigger in rule.triggers:
+        match = resolve(incident, trigger, conn)
+        if match is None:
+            # AND semantics: one None means the rule does not fire.
+            return None
+        matches.append(match)
+    return matches
+
+
 def evaluate_incident(
     incident: dict[str, Any],
     rules: RuleLibrary | list[Rule],
@@ -78,9 +93,15 @@ def evaluate_incident(
 ) -> list[Hypothesis]:
     """Evaluate every rule against one incident, return top-N hypotheses.
 
+    Each rule is tried at every time in ``incident["detection_times"]``
+    (default: just ``ts_start``), standing in for ``ts_start`` in the
+    resolvers, and the strongest match is kept (earliest on a tie).
+    Detector noise can open an incident before the real fault, so a
+    cause may fall after ``ts_start`` but before a later detection.
+
     A rule fires only when ALL its triggers resolve to a
-    ``MatchResult`` (AND semantics — matches the rules.yaml header
-    comment). The hypothesis confidence is
+    ``MatchResult`` at the same time (AND semantics — matches the
+    rules.yaml header comment). The hypothesis confidence is
     ``rule.confidence * min(trigger strengths)`` — the weakest-link
     rule caps the final confidence, which is easier to reason about
     than a mean or product aggregation.
@@ -90,15 +111,21 @@ def evaluate_incident(
     """
     rule_list = rules.rules if isinstance(rules, RuleLibrary) else rules
     hypotheses: list[Hypothesis] = []
+    anchors = sorted({incident["ts_start"], *(incident.get("detection_times") or [])})
 
     for rule in rule_list:
-        matches = [resolve(incident, trigger, conn) for trigger in rule.triggers]
-        if any(m is None for m in matches):
-            # AND semantics: one None means the rule does not fire.
+        best: tuple[float, datetime, list[MatchResult]] | None = None
+        for anchor in anchors:
+            matches = _match_rule({**incident, "ts_start": anchor}, rule, conn)
+            if matches is None:
+                continue
+            strength = min(m.strength for m in matches)
+            if best is None or strength > best[0]:
+                best = (strength, anchor, matches)
+        if best is None:
             continue
 
-        strengths = [m.strength for m in matches]  # type: ignore[union-attr]
-        min_strength = min(strengths)
+        min_strength, anchor_ts, matches = best
         confidence = round(rule.confidence * min_strength, 4)
 
         evidence: dict[str, Any] = {
@@ -109,9 +136,10 @@ def evaluate_incident(
                 "evidence_template": rule.evidence_template,
             },
             "triggers": [
-                {"type": trigger.type, **m.evidence}  # type: ignore[union-attr]
+                {"type": trigger.type, **m.evidence}
                 for trigger, m in zip(rule.triggers, matches, strict=True)
             ],
+            "anchor_ts": anchor_ts.isoformat(),
         }
 
         hypotheses.append(

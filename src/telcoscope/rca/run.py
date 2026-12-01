@@ -36,10 +36,20 @@ from telcoscope.rca.engine import DEFAULT_TOP_N, evaluate_incident, load_rules
 from telcoscope.rca.persistence import persist_hypotheses
 
 _INCIDENT_QUERY = """
-    SELECT incident_id, cell_id, ts_start, ts_end, severity
-    FROM analytics.incidents
-    WHERE severity = ANY(%(severities)s)
-    ORDER BY ts_start DESC
+    SELECT
+        i.incident_id, i.cell_id, i.ts_start, i.ts_end, i.severity,
+        -- same detections as the grouper, which ignores info
+        ARRAY(
+            SELECT DISTINCT a.ts
+            FROM analytics.anomalies a
+            WHERE a.cell_id = i.cell_id
+              AND a.ts BETWEEN i.ts_start AND i.ts_end
+              AND a.severity <> 'info'
+            ORDER BY a.ts
+        ) AS detection_times
+    FROM analytics.incidents i
+    WHERE i.severity = ANY(%(severities)s)
+    ORDER BY i.ts_start DESC
     {limit_clause}
 """
 
@@ -78,13 +88,14 @@ def main() -> int:
         )
 
         for row in incidents:
-            incident_id, cell_id, ts_start, ts_end, severity = row
+            incident_id, cell_id, ts_start, ts_end, severity, detection_times = row
             incident = {
                 "incident_id": str(incident_id),
                 "cell_id": cell_id,
                 "ts_start": ts_start,
                 "ts_end": ts_end,
                 "severity": severity,
+                "detection_times": detection_times,
             }
 
             hypotheses = evaluate_incident(incident, library, conn, top_n=top_n)
