@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import math
+import os
 import sys
+import time
+from typing import Any
 
 import psycopg
 from loguru import logger
@@ -10,7 +14,12 @@ from psycopg.rows import dict_row
 
 from telcoscope.config import settings
 from telcoscope.incidents.grouper import group_anomalies
-from telcoscope.incidents.notifier import WebhookVerificationError, notify, verify_endpoint
+from telcoscope.incidents.notifier import (
+    WebhookVerificationError,
+    notify,
+    verify_endpoint,
+    webhook_configured,
+)
 from telcoscope.incidents.persistence import write_incidents
 
 _QUERY_ANOMALIES = """
@@ -34,6 +43,10 @@ UPDATE analytics.incidents
        updated_at  = NOW()
  WHERE incident_id = %(incident_id)s
 """
+
+
+class NotifyConfigError(Exception):
+    """A notifier environment variable has an unusable value."""
 
 
 def main() -> None:
@@ -60,33 +73,68 @@ def main() -> None:
     # 2. Notify any unnotified incidents (both newly opened and prior retry failures)
     try:
         notify_unnotified(dsn)
+    except NotifyConfigError as e:
+        logger.error("Invalid notifier setting, nothing sent or marked notified: {}", e)
+        sys.exit(1)
     except WebhookVerificationError as e:
         logger.error("Webhook not verified, nothing sent or marked notified: {}", e)
         sys.exit(1)
+
+
+def _notify_limits() -> tuple[float, int]:
+    """Read (seconds between POSTs, max POSTs per run); 0 disables either.
+
+    Raises:
+        NotifyConfigError: if either variable isn't a non-negative number.
+    """
+    try:
+        sleep_seconds = float(os.getenv("INCIDENT_NOTIFY_SLEEP_SECONDS") or 0.5)
+        max_per_run = int(os.getenv("INCIDENT_NOTIFY_MAX_PER_RUN") or 100)
+    except ValueError as e:
+        raise NotifyConfigError(str(e)) from None
+    if not (math.isfinite(sleep_seconds) and sleep_seconds >= 0 and max_per_run >= 0):
+        raise NotifyConfigError(
+            "INCIDENT_NOTIFY_SLEEP_SECONDS and INCIDENT_NOTIFY_MAX_PER_RUN must not be negative"
+        )
+    return sleep_seconds, max_per_run
 
 
 def notify_unnotified(dsn: str) -> None:
     """Fetch incidents with notified_at IS NULL, notify, then mark.
 
     Verifies the webhook first if anything is pending, so a wrong URL
-    can't mark incidents as notified.
+    can't mark incidents as notified. Each mark is committed as soon as
+    its POST succeeds, so an interrupted run resends at most one incident.
     """
     with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
         cur.execute(_QUERY_UNNOTIFIED)
         pending = cur.fetchall()
+        conn.commit()  # don't hold a transaction open while sending
 
         logger.info("Found {} unnotified incidents", len(pending))
 
-        if pending:
+        batch: list[dict[str, Any]] = []
+        sleep_seconds = 0.0
+        if pending and webhook_configured():
+            sleep_seconds, max_per_run = _notify_limits()
             verify_endpoint()
+            batch = pending[:max_per_run] if max_per_run else pending
 
         sent = 0
-        for incident in pending:
+        for i, incident in enumerate(batch):
+            if i and sleep_seconds:
+                time.sleep(sleep_seconds)
             if notify(incident):
                 cur.execute(_MARK_NOTIFIED, {"incident_id": incident["incident_id"]})
+                conn.commit()
                 sent += 1
 
-    logger.info("Notification pass done: {} sent, {} skipped", sent, len(pending) - sent)
+    logger.info(
+        "Notification pass done: {} sent, {} failed, {} not attempted",
+        sent,
+        len(batch) - sent,
+        len(pending) - len(batch),
+    )
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -11,7 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from telcoscope.incidents import notifier, run
-from telcoscope.incidents.notifier import WebhookVerificationError, verify_endpoint
+from telcoscope.incidents.notifier import WebhookVerificationError, notify, verify_endpoint
 
 _REAL = {"X-Wh-Request-Id": "r1"}
 
@@ -118,6 +119,49 @@ def test_placeholder_url_warns(monkeypatch, stub, warnings):
     assert not any("secret-path" in m for m in warnings)
 
 
+_INCIDENT = {
+    "incident_id": "i-1",
+    "cell_id": 1,
+    "severity": "minor",
+    "ts_start": datetime(2026, 1, 1, tzinfo=UTC),
+    "ts_end": datetime(2026, 1, 1, tzinfo=UTC),
+    "detection_count": 1,
+    "methods": ["statistical"],
+    "dominant_kpi": "erab_setup_sr",
+}
+
+
+def test_notify_success(stub, warnings):
+    assert notify(_INCIDENT) is True
+    assert stub.bodies[0]["incident_id"] == "i-1"
+    assert warnings == []
+
+
+@pytest.mark.parametrize("status", [302, 404, 429, 500])
+def test_notify_http_failure_does_not_log_the_url(stub, warnings, status):
+    stub.status, stub.headers = status, {"Location": "/secret-path"}
+    assert notify(_INCIDENT) is False
+    assert warnings == [f"notifier.failed incident_id=i-1 error=HTTP {status}"]
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://127.0.0.1:9/secret-path", "secret-path", "ftp://h/secret-path", "http://[secret"],
+)
+def test_notify_unreachable_or_malformed_does_not_log_the_url(monkeypatch, warnings, url):
+    monkeypatch.setattr(notifier, "_WEBHOOK_URL", url)
+    assert notify(_INCIDENT) is False
+    assert len(warnings) == 1
+    assert "incident_id=i-1" in warnings[0]
+    assert "secret" not in warnings[0]
+
+
+def test_notify_exception_text_is_not_logged(monkeypatch, stub, warnings):
+    monkeypatch.setattr(notifier.httpx, "post", MagicMock(side_effect=OSError(stub.url)))
+    assert notify(_INCIDENT) is False
+    assert warnings == ["notifier.failed incident_id=i-1 error=OSError"]
+
+
 @pytest.fixture
 def db(monkeypatch):
     """Replace run.py's database with a fake; returns its cursor."""
@@ -129,6 +173,7 @@ def db(monkeypatch):
     conn.cursor.return_value.__exit__.return_value = False
     monkeypatch.setattr(run.psycopg, "connect", MagicMock(return_value=conn))
     monkeypatch.setattr(run, "notify", MagicMock(return_value=True))
+    monkeypatch.setattr(run.time, "sleep", MagicMock())
     return cur
 
 

@@ -119,7 +119,8 @@ cd ..
 **Incident webhook env vars** (set once per session):
 - `INCIDENT_WEBHOOK_URL` — the exact UUID path on webhook-tester / your endpoint
 - `INCIDENT_WEBHOOK_VERIFY_HEADER` — response header the endpoint must send (default `X-Wh-Request-Id`, for webhook-tester); set empty for endpoints that send none, e.g. Slack
-- There is no rate limit or per-run cap yet (BKL-012): `make incidents` sends everything pending
+- `INCIDENT_NOTIFY_SLEEP_SECONDS` — pause between POSTs (default `0.5`, `0` = none)
+- `INCIDENT_NOTIFY_MAX_PER_RUN` — POST cap per invocation, failures included (default `100`, `0` = no cap); rerun `make incidents` to send more
 
 ## Git — daily flow
 
