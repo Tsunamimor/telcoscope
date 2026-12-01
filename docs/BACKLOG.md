@@ -18,30 +18,6 @@
 
 ## 1. Open items
 
-### BKL-002 — Detect persistence idempotency
-
-**Opened:** 2026-10-13 (Week 4 Day 2)
-**Priority:** Medium — gotcha, not blocking
-**Area:** `src/telcoscope/detect/persistence.py`
-
-**Context.** `persist_detections` uses plain INSERT, so running
-`make detect` twice doubles `analytics.anomalies`. Surfaced during Day 2
-when the table showed 44628 rows after two runs of a 22314-row detect.
-Workaround today is `TRUNCATE analytics.anomalies` before rerunning;
-longer-term the detect module should match the upsert pattern used by
-`incidents/persistence.py`.
-
-**Actions when picked up:**
-- Add an Alembic migration creating a UNIQUE index on
-  `(ts, cell_id, kpi_name, method)` in `analytics.anomalies`.
-- Rewrite `persist_detections` to use `ON CONFLICT (...) DO UPDATE`
-  mirroring the shape in `incidents/persistence.py`.
-- Add a smoke test that double-runs detect and asserts the row count is
-  stable across runs.
-- Remove the TRUNCATE workaround from any local dev notes.
-
----
-
 ### BKL-003 — Move `_score_to_severity` to `base.py`
 
 **Opened:** 2026-10-08 (Week 3)
@@ -274,6 +250,17 @@ than 1.11 because 1.11.0 and 1.11.1 were yanked from PyPI for install
 problems. `dbt-postgres>=1.8` is unchanged: `dbt build` passes 73/73
 with core 1.11.2 on adapters 1.8.0 and 1.11.0, and on a clean install
 of the `dbt` extra (core 1.12.7).
+
+### CLS-010 — Detect persistence made idempotent (was BKL-002)
+
+Closed 2026-12-01 (Week 6). `persist_detections` now upserts on
+`(ts, cell_id, kpi_name, method)`, backed by a unique index (migration
+`dbaff8178349`), so rerunning `make detect` updates rows instead of
+doubling them. Run `alembic upgrade head` before `make detect`. The
+migration refuses to run if duplicates exist: truncate
+`analytics.anomalies`, upgrade, then rerun detect. An upsert doesn't
+remove detections a later run no longer produces, so truncate before
+rerunning after a threshold or model change.
 
 ---
 
