@@ -18,33 +18,6 @@
 
 ## 1. Open items
 
-### BKL-005 — Highlight dual-method confirmed incidents in Grafana
-
-**Opened:** 2026-10-21 (Week 4 Day 3)
-**Priority:** Low — dashboard polish
-**Area:** `grafana/dashboards/incidents_ops.json`
-
-**Context.** When an incident has `methods = {statistical, isolation_forest}`
-both detectors agreed, which is a stronger signal than either alone
-(see HLD §10.2 and DEC-003). The current incident table doesn't visually
-distinguish single-method from dual-method incidents, so operators lose
-that confidence signal when triaging. A field override on the `methods`
-column — different cell colour when both detectors are present — would
-make dual-confirmed incidents jump out at a glance.
-
-**Actions when picked up:**
-- On the "Incident table (last 50)" panel, add a field override on
-  `methods` column.
-- Cell type: coloured background; value mapping or regex match for
-  rows containing both `statistical` AND `isolation_forest`.
-- Pick a colour distinct from the severity palette so the two signals
-  (severity × confidence) read independently.
-- Add a one-line note in the panel description: "Methods coloured when
-  both detectors fired on the same incident".
-- Mirror on the "Incident timeline" if it shows per-incident bars.
-
----
-
 ### BKL-008 — Synth generator should inject correlated RCA scenarios
 
 **Opened:** 2026-11-27 (Week 5 Day 2 close)
@@ -243,6 +216,16 @@ when a POST fails.
 Closed 2026-12-01 (Week 6). Each `notified_at` is committed as soon as its
 POST succeeds, so an interrupted run can resend at most one incident.
 Two runs at the same time can still send the same incident twice.
+
+### CLS-015 — Dual-method incidents marked in Grafana (was BKL-005)
+
+Closed 2026-12-01 (Week 6). The incident table in
+`infra/grafana/dashboards/incidents_ops.json` shows "🔵 both detectors"
+in `methods` when both detectors fired. The planned coloured cell was
+not visible in Grafana 11.2, because the table's row colouring
+(`applyToRow` on `occurrences_in_top50`) takes precedence, so a text
+marker is used. Not mirrored on the timeline, whose bars are already
+coloured by cell. The dashboard is now titled "Incidents Ops".
 
 ---
 
