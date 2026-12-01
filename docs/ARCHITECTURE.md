@@ -638,8 +638,10 @@ by changing one config entry.
 
 **Owns.** Getting incidents from `analytics.incidents` to a human
 via an HTTPS JSON webhook, idempotent on `notified_at` so only
-unseen incidents are posted. A rate limit and per-run cap are planned
-but not implemented (BKL-012). Before sending, it pings the endpoint
+unseen incidents are posted. Env-var configurable rate limit
+(`INCIDENT_NOTIFY_SLEEP_SECONDS`) and per-run cap
+(`INCIDENT_NOTIFY_MAX_PER_RUN`). Each mark is committed as its POST
+succeeds, so an interrupted run resends at most one. Before sending, it pings the endpoint
 and requires a response header only the real one sends
 (`INCIDENT_WEBHOOK_VERIFY_HEADER`, default `X-Wh-Request-Id`; set it
 empty for endpoints such as Slack that send none). Validated end-to-end in Week 4

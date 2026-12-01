@@ -26,6 +26,11 @@ class WebhookVerificationError(Exception):
     """The configured webhook could not be shown to be the real endpoint."""
 
 
+def webhook_configured() -> bool:
+    """Return True if a webhook URL is set."""
+    return bool(_WEBHOOK_URL)
+
+
 def verify_endpoint() -> None:
     """Ping the webhook and check it identifies itself.
 
@@ -89,11 +94,17 @@ def notify(incident: dict[str, Any]) -> bool:
         "dominant_kpi": incident.get("dominant_kpi"),
     }
 
+    # Failures log only the status or exception type: httpx error messages
+    # contain the URL, which can be a secret.
     try:
         resp = httpx.post(_WEBHOOK_URL, json=payload, timeout=5.0)
-        resp.raise_for_status()
-        logger.info("notifier.sent incident_id={}", payload["incident_id"])
-        return True
     except Exception as e:
-        logger.warning("notifier.failed incident_id={} error={}", payload["incident_id"], e)
-        return False
+        error = type(e).__name__
+    else:
+        if resp.is_success:
+            logger.info("notifier.sent incident_id={}", payload["incident_id"])
+            return True
+        error = f"HTTP {resp.status_code}"
+
+    logger.warning("notifier.failed incident_id={} error={}", payload["incident_id"], error)
+    return False

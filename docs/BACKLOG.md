@@ -95,44 +95,6 @@ changes stop ~1 day before the latest incident (42 total, latest
 
 ---
 
-### BKL-012 — Notifier rate limit and per-run cap don't exist
-
-**Opened:** 2026-12-01 (Week 6, found during BKL-006)
-**Priority:** Medium — one run can flood the webhook
-**Area:** `src/telcoscope/incidents/notifier.py` + `run.py`
-
-**Context.** The Week 4 retro says `INCIDENT_NOTIFY_SLEEP_SECONDS`
-(default 0.5) and `INCIDENT_NOTIFY_MAX_PER_RUN` (default 100) were added
-after webhook.site returned 429s, and ARCHITECTURE and the cheatsheet
-described them as working. No commit has ever had them in `src`.
-`make incidents` sends everything pending, unthrottled.
-
-**Actions when picked up:**
-- Implement both variables with the documented defaults, and log how
-  many incidents the cap left pending.
-- Add tests, and restore the two entries in the cheatsheet and
-  ARCHITECTURE.
-
----
-
-### BKL-013 — An interrupted notify run forgets what it sent
-
-**Opened:** 2026-12-01 (Week 6, found during BKL-006)
-**Priority:** Medium — duplicate notifications
-**Area:** `src/telcoscope/incidents/run.py`
-
-**Context.** `notify_unnotified` marks incidents inside one transaction
-that commits when the loop ends. If the run is interrupted or crashes,
-every mark rolls back, so the next run resends incidents that were
-already delivered.
-
-**Actions when picked up:**
-- Commit after each successful send, so at most one incident can be
-  resent.
-- Add a test that interrupts the loop and checks earlier marks persist.
-
----
-
 ## 2. Recently closed
 
 ### CLS-001 — Alembic migration path corrected
@@ -266,6 +228,21 @@ example) need another header name, or an empty value to opt out.
 Tested against a local stub, not a real webhook-tester: the header names
 come from its source. A wrong URL that is another live session still
 passes.
+
+### CLS-013 — Notifier rate limit and per-run cap added (was BKL-012)
+
+Closed 2026-12-01 (Week 6). `INCIDENT_NOTIFY_SLEEP_SECONDS` (default 0.5)
+and `INCIDENT_NOTIFY_MAX_PER_RUN` (default 100) now exist; `0` disables
+either, and an invalid value exits 1 before anything is sent. The cap
+counts attempts, oldest first, so incidents that always fail can hold
+back newer ones. The same PR stopped `notify()` logging the webhook URL
+when a POST fails.
+
+### CLS-014 — Notify marks survive an interrupted run (was BKL-013)
+
+Closed 2026-12-01 (Week 6). Each `notified_at` is committed as soon as its
+POST succeeds, so an interrupted run can resend at most one incident.
+Two runs at the same time can still send the same incident twice.
 
 ---
 
