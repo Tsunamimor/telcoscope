@@ -76,5 +76,5 @@ mart once, invokes each detector, hands the output to persistence.
   have incomparable score scales (statistical: 0 to thousands; IF:
   0 to 0.15). A unified threshold dict in `base.py` would require
   both to project onto a common scale first, which neither does.
-  (A shared `_score_to_severity` method on the base class is a
-  separate, additive refactor — see BKL-003.)
+  The mapping itself is shared: `Detector._score_to_severity` reads
+  the subclass's thresholds (CLS-011, was BKL-003).

@@ -10,6 +10,7 @@ periodically).
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from typing import ClassVar
 
 import polars as pl
 
@@ -29,6 +30,10 @@ class Detector(ABC):
     #: Method name, persisted to `analytics.anomalies.method`.
     method_name: str = "abstract"
 
+    #: Lower score bound of the "minor", "major" and "critical" bands. Every
+    #: subclass must set its own: score scales differ between detectors.
+    _SEVERITY_THRESHOLDS: ClassVar[dict[str, float]]
+
     @abstractmethod
     def detect(self, kpis: pl.DataFrame) -> pl.DataFrame:
         """Run detection over the given KPI data.
@@ -46,18 +51,10 @@ class Detector(ABC):
         """
         raise NotImplementedError
 
-
-def score_to_severity(score: float, thresholds: dict[str, float]) -> str:
-    """Map a detector's raw score to a severity band.
-
-    Each detector supplies its own thresholds (statistical uses z-score
-    magnitudes; isolation forest uses its own decision function scale).
-    """
-    abs_score = abs(score)
-    if abs_score >= thresholds.get("critical", 10.0):
-        return "critical"
-    if abs_score >= thresholds.get("major", 7.0):
-        return "major"
-    if abs_score >= thresholds.get("minor", 5.0):
-        return "minor"
-    return "info"
+    def _score_to_severity(self, score: float) -> str:
+        """Map a raw score to a severity band using this detector's thresholds."""
+        abs_score = abs(score)
+        for severity in ("critical", "major", "minor"):
+            if abs_score >= self._SEVERITY_THRESHOLDS[severity]:
+                return severity
+        return "info"
