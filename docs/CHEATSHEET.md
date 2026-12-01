@@ -118,8 +118,8 @@ cd ..
 
 **Incident webhook env vars** (set once per session):
 - `INCIDENT_WEBHOOK_URL` — the exact UUID path on webhook-tester / your endpoint
-- `INCIDENT_NOTIFY_SLEEP_SECONDS` — per-POST rate limit (default `0.5`)
-- `INCIDENT_NOTIFY_MAX_PER_RUN` — cap per invocation (default `100`)
+- `INCIDENT_WEBHOOK_VERIFY_HEADER` — response header the endpoint must send (default `X-Wh-Request-Id`, for webhook-tester); set empty for endpoints that send none, e.g. Slack
+- There is no rate limit or per-run cap yet (BKL-012): `make incidents` sends everything pending
 
 ## Git — daily flow
 
@@ -177,7 +177,7 @@ CI runs all three on every PR. If a pre-commit or local lint pass reformats file
 | `git pull` fails with "unstaged changes" | `git stash -u && git pull --rebase && git stash pop` |
 | Heredoc paste into Git Bash truncates / sticks on `>` prompt | Use Notepad++ or a small Python script to write multi-line content; Git Bash has a paste-buffer limit |
 | Alembic `cannot alter type of a column used by a view` | DROP the dependent dbt artefact first (TABLE for `mart_detector_evaluation`, VIEW for `mart_incidents_timeline`) in the migration's upgrade(), then recreate via `dbt build` |
-| Webhook delivered 2xx but UI empty | Placeholder URL — BKL-006 open. Verify endpoint with `curl -v -X POST $INCIDENT_WEBHOOK_URL -d '{}'` before draining |
+| `Webhook not verified` from `make incidents` | Wrong `INCIDENT_WEBHOOK_URL`, or an endpoint that doesn't send `X-Wh-Request-Id` — set `INCIDENT_WEBHOOK_VERIFY_HEADER` to one it does send, or empty to skip the check |
 
 ## Manual DB restore
 
