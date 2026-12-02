@@ -7,13 +7,14 @@ afterwards. Severity is ``info`` so the incident grouper ignores them.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import polars as pl
 import psycopg
 import pytest
 
 from telcoscope.config import settings
+from telcoscope.detect import run
 from telcoscope.detect.persistence import persist_detections
 
 _TEST_CELL_ID = -1
@@ -90,6 +91,67 @@ def test_rerun_updates_in_place(conn):
         assert new[3] == 9.0
         assert new[4] == {"observed_value": 9.0}
         assert new[5] > old[5]
+
+
+def _scored(*hours: int, cell_id: int = _TEST_CELL_ID) -> pl.DataFrame:
+    return pl.DataFrame(
+        {
+            "ts": [_TS + timedelta(hours=h) for h in hours],
+            "cell_id": [cell_id] * len(hours),
+        }
+    )
+
+
+def test_stale_detections_are_deleted(conn):
+    """Only this method's rows, in the scored cells and hours, unless rewritten."""
+    one = _detections(5.0).head(1)
+    for hour in (-1, 0, 2, 3):
+        moved = _detections(5.0).with_columns(pl.col("ts") + timedelta(hours=hour))
+        persist_detections(moved, "statistical")
+    persist_detections(_detections(0.1), "isolation_forest")
+
+    assert persist_detections(one, "statistical", scored=_scored(0, 2)) == 1
+
+    rows = conn.execute(
+        "SELECT ts, kpi_name, method FROM analytics.anomalies WHERE cell_id = %s", (_TEST_CELL_ID,)
+    ).fetchall()
+    expected = {(_TS, one["kpi_name"][0], "statistical")}
+    expected |= {(_TS, kpi, "isolation_forest") for kpi in _KPIS}
+    for hour in (-1, 3):  # outside the scored range
+        expected |= {(_TS + timedelta(hours=hour), kpi, "statistical") for kpi in _KPIS}
+    assert set(rows) == expected
+    assert len(rows) == len(expected)
+
+
+def test_stale_detections_survive_without_scored_data(conn):
+    persist_detections(_detections(5.0), "statistical")
+    empty = _detections(5.0).head(0)
+    assert persist_detections(_detections(5.0).head(1), "statistical") == 1
+    assert persist_detections(empty, "statistical") == 0
+    assert persist_detections(empty, "statistical", scored=_scored()) == 0
+    assert persist_detections(empty, "statistical", scored=_scored(0, cell_id=-9)) == 0
+    assert len(_rows(conn)) == 2
+
+
+def test_no_detections_still_clears_stale_ones(conn):
+    persist_detections(_detections(5.0), "statistical")
+    assert persist_detections(_detections(5.0).head(0), "statistical", scored=_scored(0)) == 0
+    assert _rows(conn) == []
+
+
+def test_run_clears_stale_rows_of_both_methods(monkeypatch):
+    kpis = _scored(0)
+    calls = []
+    monkeypatch.setattr(run, "load_mart_kpi_cell_hourly", lambda: kpis)
+    for name in ("StatisticalDetector", "IsolationForestDetector"):
+        real = getattr(run, name)
+        monkeypatch.setattr(real, "detect", lambda self, k: k.head(0))
+    monkeypatch.setattr(
+        run, "persist_detections", lambda d, method, scored: calls.append((method, scored)) or 0
+    )
+    run.run_all_detectors()
+    assert [m for m, _ in calls] == ["statistical", "isolation_forest"]
+    assert all(scored is kpis for _, scored in calls)
 
 
 def test_methods_do_not_collide(conn):

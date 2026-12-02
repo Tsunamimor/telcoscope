@@ -9,11 +9,10 @@ from decimal import Decimal
 import polars as pl
 import pytest
 
-from telcoscope.detect.statistical import _ZERO_MAD_SPREAD, StatisticalDetector
+from telcoscope.detect.statistical import StatisticalDetector
 
 _START = datetime(2026, 7, 27, tzinfo=UTC)
 _AVAILABILITY = "cell_availability_pct"
-_PERCENT_KPIS = ("rrc_conn_setup_sr", "erab_setup_sr", "erab_drop_rate", "intra_lte_ho_sr")
 
 
 def _weeks(kpi: str, values: list, cell_id: int = 1, hour: int = 0) -> pl.DataFrame:
@@ -61,26 +60,46 @@ def test_zero_mad_detection_row():
     }
 
 
-@pytest.mark.parametrize("kpi", _PERCENT_KPIS)
-def test_other_percentages_ignore_small_deviations(kpi):
-    assert _detect(_weeks(kpi, [90.0, 90.0, 95.0, 90.0, 90.0]), kpi) == []
-    (row,) = _detect(_weeks(kpi, [90.0, 90.0, 95.5, 90.0, 90.0]), kpi)
-    assert row["score"] == pytest.approx(0.6745 * 5.5)
+@pytest.mark.parametrize("values", [(90.0, 90.0, 90.0), (90.0, 90.001, 89.999)])
+@pytest.mark.parametrize(
+    ("kpi", "spread"),
+    [
+        ("rrc_conn_setup_sr", 0.25),
+        ("erab_setup_sr", 0.2),
+        ("erab_drop_rate", 0.03),
+        ("intra_lte_ho_sr", 0.07),
+        ("dl_user_throughput_kbps", 0.9),  # 1% of the median
+        (_AVAILABILITY, 0.2),
+    ],
+)
+def test_minimum_spread(kpi, spread, values):
+    """It applies to a zero MAD and to a small one."""
+    (row,) = _detect(_weeks(kpi, [*values, 90.0, 90.0 - 10 * spread]), kpi)
+    assert row["score"] == pytest.approx(-6.745)
+    assert row["severity"] == "info"
+    assert row["context"]["baseline_spread"] == pytest.approx(spread)
+    (row,) = _detect(_weeks(kpi, [*values, 90.0, 90.0 - 10.5 * spread]), kpi)
+    assert row["severity"] == "minor"
+    assert _detect(_weeks(kpi, [*values, 90.0, 90.0 - 5 * spread]), kpi) == []
 
 
-def test_throughput_has_no_fallback():
+def test_throughput_minimum_scales_with_each_baseline():
     kpi = "dl_user_throughput_kbps"
-    assert kpi not in _ZERO_MAD_SPREAD
-    assert _detect(_weeks(kpi, [9e4, 9e4, 1.0, 9e4, 9e4]), kpi) == []
+    kpis = pl.concat([_weeks(kpi, [9e4] * 4 + [8e4]), _weeks(kpi, [50.0] * 4 + [40.0], cell_id=2)])
+    spreads = {d["cell_id"]: d["context"]["baseline_spread"] for d in _detect(kpis, kpi)}
+    assert spreads == {1: pytest.approx(900.0), 2: pytest.approx(0.5)}
 
 
-@pytest.mark.parametrize("kpi", [_AVAILABILITY, "erab_drop_rate"])
-def test_nonzero_mad_is_never_replaced(kpi):
-    """Even a MAD far below the fallback is used as it is."""
-    (row,) = _detect(_weeks(kpi, [90.0, 90.01, 89.99, 90.0, 91.0]), kpi)
-    assert row["score"] == pytest.approx(0.6745 * 1.0 / 0.01, rel=1e-6)
-    assert row["severity"] == "major"
-    assert row["context"]["baseline_spread"] == row["context"]["baseline_mad"]
+def test_unlisted_kpi_has_no_minimum():
+    assert _detect(_weeks("other", [90.0, 90.0, 1.0, 90.0]), "other") == []
+
+
+@pytest.mark.parametrize("kpi", [_AVAILABILITY, "erab_drop_rate", "dl_user_throughput_kbps"])
+def test_larger_mad_is_kept(kpi):
+    (row,) = _detect(_weeks(kpi, [90.0, 92.0, 88.0, 90.0, 10.0]), kpi)
+    assert row["context"]["baseline_mad"] == pytest.approx(2.0)
+    assert row["context"]["baseline_spread"] == pytest.approx(2.0)
+    assert row["score"] == pytest.approx(-0.6745 * 80 / 2)
 
 
 def test_baselines_are_per_cell_and_hour_of_week():

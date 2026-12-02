@@ -29,6 +29,12 @@ WHERE severity != 'info'
 ORDER BY cell_id, ts
 """
 
+# The time range the detectors score: incidents outside it are never removed.
+_QUERY_SCORED_RANGE = """
+SELECT min(ts) AS ts_min, max(ts) AS ts_max
+FROM dbt_dev_marts.mart_kpi_cell_hourly
+"""
+
 _QUERY_UNNOTIFIED = """
 SELECT incident_id, cell_id, ts_start, ts_end, severity,
        detection_count, methods, dominant_kpi
@@ -56,6 +62,8 @@ def main() -> None:
     with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.cursor() as cur:
         cur.execute(_QUERY_ANOMALIES)
         anomalies = cur.fetchall()
+        cur.execute(_QUERY_SCORED_RANGE)
+        scored = cur.fetchone()
     logger.info("Loaded {} anomalies", len(anomalies))
 
     incidents = group_anomalies(anomalies)
@@ -67,7 +75,10 @@ def main() -> None:
         compression,
     )
 
-    written = write_incidents(incidents)
+    scope = None
+    if scored is not None and scored["ts_min"] is not None:
+        scope = (scored["ts_min"], scored["ts_max"])
+    written = write_incidents(incidents, scope)
     logger.info("Upserted {} incidents", written)
 
     # 2. Notify any unnotified incidents (both newly opened and prior retry failures)

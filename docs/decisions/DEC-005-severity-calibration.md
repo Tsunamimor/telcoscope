@@ -76,6 +76,8 @@ floor.
 
 ### Amendment (BKL-017): zero-spread baselines
 
+*Spreads for KPIs other than availability superseded by the BKL-018 amendment below.*
+
 When the MAD of a (cell, hour-of-week) group is 0, the statistical
 detector divides by a fixed spread instead of scoring 0: 0.2 points for
 `cell_availability_pct`, 1.0 for the other percentage KPIs. Groups with a
@@ -97,6 +99,41 @@ deviation fallback was rejected: with five weeks of history it gives any
 single deviation a score of about 4, whatever its size, so none reaches
 minor. A floor under every MAD, not just under zero, raises precision a
 lot but rescales existing scores, so it would need new thresholds.
+
+### Amendment (BKL-018): a minimum spread per KPI
+
+A baseline has only 4–5 values, so its MAD is often far below the KPI's
+real noise by chance, and ordinary noise then scores high. The
+statistical detector now divides by the MAD or by the KPI's minimum,
+whichever is larger. This replaces the BKL-017 zero-MAD spreads.
+
+| KPI | Minimum spread | Smallest deviation that can be minor |
+|---|---|---|
+| `rrc_conn_setup_sr` | 0.25 points | 2.6 points |
+| `erab_setup_sr` | 0.2 points | 2.1 points |
+| `erab_drop_rate` | 0.03 points | 0.31 points |
+| `intra_lte_ho_sr` | 0.07 points | 0.73 points |
+| `dl_user_throughput_kbps` | 1% of the median | 10% |
+| `cell_availability_pct` | 0.2 points | 2.1 points |
+
+Each is about the smallest value that removes most of the KPI's noise
+in a sweep over three seeds. They are in the KPIs' own units and were
+chosen on synthetic data, so real data needs them re-measured.
+
+**The statistical thresholds stay at 7 / 50 / 300 and are no longer
+percentiles.** Recalculating P50/P90/P99 on what is left lowers them and
+readmits the noise: with a flat 0.1 minimum, incidents went back from
+about 3,550 to 4,950. The Phase 3 nightly recalibration would do the
+same, so it must not be applied to this detector as described.
+
+Rejected: one minimum for all percentage KPIs (0.1 hides drop-rate rises
+of up to 1 point and still leaves about 3,300 unrelated incidents; 0.25
+hides 2-point ones too); a minimum learned from the cell's or network's
+own MADs (the integer-quantised drop and handover rates make it nearly
+0, so their noise stays).
+
+Accepted loss: a drop-rate rise of 0.25 points or a handover drop of 0.5
+is no longer minor.
 
 ## Alternatives considered
 
