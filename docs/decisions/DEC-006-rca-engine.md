@@ -139,6 +139,17 @@ rule keeps its strongest match (earliest on a tie). All of a rule's
 triggers must match at the same time. Detector noise can open an incident
 before the real fault, which hid the cause from a `ts_start`-only search.
 
+*Lead-in (amended 2026-12-02).* `info` detections on the incident's cell
+up to 2 hours (the grouper's gap) before `ts_start` are anchors too. A
+fault's first hour can score only `info`, which moved the incident start
+an hour or more after the cause: 5 of 60 configuration regressions on
+throughput were missed because their CM change fell outside `rca_003`'s
+60-minute window. At 100 cells × 30 days over five seeds this explains
+1–5 more of them per seed, with at most one more chance match (rates
+0–1.2%). Rejected: widening `rca_003` to 240 minutes for changes made
+overnight. It explained them all but raised chance matches to 2.1–2.7%
+on two seeds, and the synthetic data has no overnight case to measure.
+
 **Site outage rule (amended 2026-12-02, CLS-021).** `rca_004` needed three
 anomalous neighbours on the eNB, but most eNBs have three cells, so it
 could fire only on the one four-cell eNB, where it repeated `rca_001`

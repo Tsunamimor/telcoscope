@@ -297,11 +297,15 @@ def test_run_passes_detection_times_to_the_engine(monkeypatch):
     monkeypatch.setattr(run, "persist_hypotheses", lambda *a: 0)
     assert run.main() == 0
     assert [i["detection_times"] for i in seen] == [[T0, T2]]
+    (query, params), _ = cur.execute.call_args
+    assert "lead_in" in query
+    assert params["lead_in"] == run.GAP_THRESHOLD == timedelta(hours=2)
 
 
 def test_detection_times_query_matches_the_grouper(conn):
-    """Only this cell's non-info detections inside the incident, each once."""
-    from telcoscope.rca.run import _INCIDENT_QUERY
+    """This cell's non-info detections inside the incident, each once, and the
+    info detections up to the grouper's gap before it."""
+    from telcoscope.rca.run import _INCIDENT_QUERY, GAP_THRESHOLD
 
     def at(hour):
         return datetime(1970, 1, 1, hour, tzinfo=UTC)
@@ -324,6 +328,10 @@ def test_detection_times_query_matches_the_grouper(conn):
             (-2, 5, "k1", "major"),
             (-2, 4, "k1", "info"),  # ignored by the grouper
             (-2, 2, "k1", "minor"),  # before
+            (-2, 2, "k2", "info"),  # lead-in
+            (-2, 1, "k1", "info"),  # lead-in, exactly the gap
+            (-2, 0, "k1", "info"),  # too early
+            (-2, 8, "k2", "info"),  # after
             (-2, 8, "k1", "minor"),  # after
             (-3, 6, "k1", "minor"),  # another cell
         ]:
@@ -336,9 +344,10 @@ def test_detection_times_query_matches_the_grouper(conn):
                 (at(hour), cell_id, kpi, severity),
             )
         rows = conn.execute(
-            _INCIDENT_QUERY.format(limit_clause=""), {"severities": ["minor"]}
+            _INCIDENT_QUERY.format(limit_clause=""),
+            {"severities": ["minor"], "lead_in": GAP_THRESHOLD},
         ).fetchall()
-        assert [r[5] for r in rows if r[1] == -2] == [[at(3), at(5), at(7)]]
+        assert [r[5] for r in rows if r[1] == -2] == [[at(1), at(2), at(3), at(5), at(7)]]
     finally:
         conn.rollback()  # never commit these rows
 
