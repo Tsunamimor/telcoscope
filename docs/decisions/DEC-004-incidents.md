@@ -44,6 +44,22 @@ splitting rule).
 UPDATE`, so rerunning on the same anomaly set produces the same incident
 set.
 
+**Stale incidents (BKL-018 amendment).** Detectors now delete detections
+they no longer produce (same method, cells and time range), so
+regrouping can change or lose incidents. In one transaction the grouper:
+
+- deletes an `open` incident it no longer produces, with its hypotheses,
+  if it starts in the time range of the KPI mart;
+- or, if a regrouped incident with a new start overlaps it on the same
+  cell, moves it to that start, so it keeps its id;
+- copies the notified mark to any incident with a new start that overlaps
+  a notified one, so regrouping never repeats a notification. A higher
+  severity does not trigger a new one either, as before.
+
+Incidents with another status, or outside that range, are kept. If there
+are no detections at all, nothing is deleted: it more likely means that
+detection has not run.
+
 **Info filter.** Detections with `severity = 'info'` are excluded from
 grouping at the SQL layer in `run.py`. Info-level flags are preserved in
 `analytics.anomalies` for inspection but don't form incidents.

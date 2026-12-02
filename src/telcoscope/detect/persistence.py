@@ -24,17 +24,32 @@ ON CONFLICT (ts, cell_id, kpi_name, method) DO UPDATE SET
     detected_at = EXCLUDED.detected_at
 """
 
+# Rows of this method, in the scored cells and hours, that this run did not write.
+_DELETE_STALE_SQL = """
+DELETE FROM analytics.anomalies
+WHERE method = %(method)s
+  AND cell_id = ANY(%(cells)s)
+  AND ts BETWEEN %(ts_min)s AND %(ts_max)s
+  AND detected_at <> %(detected_at)s
+"""
 
-def persist_detections(detections: pl.DataFrame, method: str) -> int:
+
+def persist_detections(
+    detections: pl.DataFrame, method: str, scored: pl.DataFrame | None = None
+) -> int:
     """Upsert detection rows into analytics.anomalies.
 
     Idempotent on (ts, cell_id, kpi_name, method): re-running a detector
-    over the same data updates its rows in place. It does not remove
-    earlier detections that the new run no longer produces.
+    over the same data updates its rows in place.
+
+    ``scored`` is the KPI data the detector ran on. If given, the method's
+    earlier detections for those cells and that time range are deleted when
+    this run did not produce them, in the same transaction. Detections
+    outside it are kept.
 
     Returns the number of rows written (inserted or updated).
     """
-    if len(detections) == 0:
+    if len(detections) == 0 and (scored is None or len(scored) == 0):
         logger.info("No detections to persist")
         return 0
 
@@ -58,7 +73,20 @@ def persist_detections(detections: pl.DataFrame, method: str) -> int:
         psycopg.connect(settings.postgres_url.replace("+psycopg", "")) as conn,
         conn.cursor() as cur,
     ):
-        cur.executemany(_UPSERT_SQL, rows)
+        if rows:
+            cur.executemany(_UPSERT_SQL, rows)
+        if scored is not None and len(scored) > 0:
+            cur.execute(
+                _DELETE_STALE_SQL,
+                {
+                    "method": method,
+                    "cells": scored["cell_id"].unique().to_list(),
+                    "ts_min": scored["ts"].min(),
+                    "ts_max": scored["ts"].max(),
+                    "detected_at": detected_at,
+                },
+            )
+            logger.info("Deleted {} stale detections (method={})", cur.rowcount, method)
 
     logger.info("Persisted {} detections (method={})", len(rows), method)
     return len(rows)

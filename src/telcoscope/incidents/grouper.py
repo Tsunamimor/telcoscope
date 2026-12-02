@@ -40,7 +40,11 @@ def group_anomalies(anomalies: list[dict]) -> list[Incident]:
     if not anomalies:
         return []
 
-    sorted_anoms = sorted(anomalies, key=lambda a: (a["cell_id"], a["ts"]))
+    sorted_anoms = sorted(
+        anomalies,
+        # KPI too, so that a dominant_kpi tie doesn't depend on input order
+        key=lambda a: (a["cell_id"], a["ts"], a.get("kpi_name") or ""),
+    )
 
     incidents: list[Incident] = []
     current: list[dict] = [sorted_anoms[0]]

@@ -33,14 +33,14 @@ def run_all_detectors() -> dict[str, int]:
     stat_detector = StatisticalDetector(lookback_weeks=4)
     stat_detections = stat_detector.detect(kpis)
     results[stat_detector.method_name] = persist_detections(
-        stat_detections, method=stat_detector.method_name
+        stat_detections, method=stat_detector.method_name, scored=kpis
     )
 
     # Isolation Forest (slower, ~10s)
     if_detector = IsolationForestDetector(contamination=0.02, n_estimators=200)
     if_detections = if_detector.detect(kpis)
     results[if_detector.method_name] = persist_detections(
-        if_detections, method=if_detector.method_name
+        if_detections, method=if_detector.method_name, scored=kpis
     )
 
     return results

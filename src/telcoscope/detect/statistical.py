@@ -26,17 +26,19 @@ _KPIS_TO_SCORE = [
     "cell_availability_pct",
 ]
 
-# Spread to use when a group's MAD is 0 (most of its history is identical), in
-# the KPI's own unit: percentage points. Without one, no deviation from a
-# constant baseline could score. Availability is normally exactly 100%, so it
-# takes a small value; the others are noisy, and a small value would flag that
-# noise. KPIs not listed here score 0 when their MAD is 0. See DEC-005.
-_ZERO_MAD_SPREAD: dict[str, float] = {
-    "rrc_conn_setup_sr": 1.0,
-    "erab_setup_sr": 1.0,
-    "erab_drop_rate": 1.0,
-    "intra_lte_ho_sr": 1.0,
+# Smallest spread to score against. A baseline has only 4-5 values, so its MAD
+# is often tiny (or 0) by chance, and ordinary noise would then score high.
+# Percentage points, except throughput, which is a fraction of the baseline
+# median. A deviation must reach about 10x this to be minor. See DEC-005.
+_MIN_SPREAD: dict[str, float] = {
+    "rrc_conn_setup_sr": 0.25,
+    "erab_setup_sr": 0.2,
+    "erab_drop_rate": 0.03,
+    "intra_lte_ho_sr": 0.07,
     "cell_availability_pct": 0.2,
+}
+_MIN_SPREAD_FRACTION: dict[str, float] = {
+    "dl_user_throughput_kbps": 0.01,
 }
 
 
@@ -55,10 +57,9 @@ class StatisticalDetector(Detector):
 
     method_name = "statistical"
 
-    # Threshold bands for severity based on score distribution percentiles (tuned by querying analytics.anomolies:
-    #   minor    ≈ P50  — common detections (half the alerts)
-    #   major    ≈ P90  — notable, worth looking at (top 10%)
-    #   critical ≈ P99  — genuinely rare, likely real incidents (top 1%)
+    # Originally P50/P90/P99 of the scores. Now fixed: with _MIN_SPREAD in place,
+    # recalculating the percentiles would lower the thresholds and bring back
+    # the noise it removes (DEC-005, BKL-018 amendment).
     _SEVERITY_THRESHOLDS: ClassVar[dict[str, float]] = {
         "minor": 7.0,
         "major": 50.0,
@@ -107,11 +108,14 @@ class StatisticalDetector(Detector):
             # Join baselines back onto the raw data
             enriched = values.join(baselines, on=["cell_id", "_dow", "_hod"], how="left")
 
-            # The MAD, or the KPI's fallback when the MAD is 0
+            # The MAD, but never less than the KPI's minimum
+            minimum = pl.col("_median") * _MIN_SPREAD_FRACTION.get(kpi, 0.0) + _MIN_SPREAD.get(
+                kpi, 0.0
+            )
             enriched = enriched.with_columns(
-                pl.when(pl.col("_mad") > 0)
+                pl.when(pl.col("_mad") > minimum)
                 .then(pl.col("_mad"))
-                .otherwise(pl.lit(_ZERO_MAD_SPREAD.get(kpi, 0.0)))
+                .otherwise(minimum)
                 .alias("_spread")
             )
 

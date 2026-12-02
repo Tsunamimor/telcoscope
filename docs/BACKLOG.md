@@ -11,7 +11,7 @@
 | Field | Value |
 |---|---|
 | **Version** | v0.5 |
-| **Last updated** | 2026-12-01 |
+| **Last updated** | 2026-12-02 |
 | **Current week** | 5 — Day 2 complete (DEC-006 RCA engine shipped end-to-end on `wk5/day2-rca-engine`, 28 hypotheses firing across 4 rules on real data) |
 
 ---
@@ -34,28 +34,6 @@ targets consecutive cell ids, which are on different eNBs.
 - Lower the threshold to 2, or make it a share of the eNB's cells.
 - Ignore `info` anomalies in the resolver, and re-measure chance matches.
 - Decide whether `correlated_outage` should target one eNB.
-
----
-
-### BKL-018 — Minimum spread for every percentage KPI
-
-**Opened:** 2026-12-01 (Week 6)
-**Priority:** Medium — most incidents are detector noise
-**Area:** `src/telcoscope/detect/statistical.py`, DEC-005
-
-**Context.** A baseline has only 4–5 values, so its MAD is often tiny by
-chance and ordinary noise then scores high. BKL-017 replaced the spread
-only where the MAD is 0. In an offline trial (100 cells × 30 days, seeds
-42/1/7), a minimum of 0.1 points under every percentage KPI's MAD cut
-incidents from about 7,100 to 3,550 and raised precision from 7% to 10%,
-with recall at 99.6–100%. RCA was not run in that trial.
-
-**Actions when picked up:**
-- Choose the minimum per KPI, and re-tune the DEC-005 thresholds: existing
-  scores change (minor and above falls from 53% to 34% of detections).
-- Check RCA rates, and how many small faults drop out.
-- Decide how to clear stale rows: a rerun does not remove detections or
-  incidents that are no longer produced.
 
 ---
 
@@ -267,6 +245,24 @@ detected rose from 46–48 to 60 of 60, and the right-rule rate from
 87–93% to 96–99%, with no increase in unrelated incidents or chance
 matches. Existing detections keep their scores. A minimum spread for
 non-zero MADs is BKL-018.
+
+### CLS-020 — Minimum spread for every KPI (was BKL-018)
+
+Closed 2026-12-02 (Week 6). The statistical detector now divides by the MAD or a
+per-KPI minimum, whichever is larger (0.25 / 0.2 / 0.03 / 0.07 points,
+1% of median throughput, 0.2 availability; DEC-005 amendment). The
+thresholds were not re-tuned as the item proposed: recalculating the
+percentiles readmits the noise, so they stay at 7 / 50 / 300. At 100
+cells × 30 days over five seeds (two unseen), unrelated incidents fell
+from about 6,800–6,900 to 340–410 and statistical precision rose from
+7–8% to about 20%; detected faults, the right-rule rate and hardware
+detection (60 of 60) are unchanged, and chance matches are 0–1.5%. A
+0.25-point drop-rate rise or 0.5-point handover drop is no longer minor.
+Detectors now delete their own stale detections, and the grouper deletes
+or moves stale open incidents without repeating notifications (DEC-004
+amendment); `dominant_kpi` ties are now broken by KPI name. Rerunning
+`make incidents` on existing data deletes most incidents and notifies
+genuinely new ones.
 
 ---
 

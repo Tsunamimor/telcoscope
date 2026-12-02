@@ -119,3 +119,9 @@ def test_exact_gap_boundary_still_groups():
 def test_returns_frozen_incident_instances():
     result = group_anomalies([_anom()])
     assert isinstance(result[0], Incident)
+
+
+def test_dominant_kpi_tie_does_not_depend_on_input_order():
+    anoms = [_anom(kpi="rrc_conn_setup_sr"), _anom(kpi="erab_drop_rate"), _anom(kpi=None)]
+    assert group_anomalies(anoms) == group_anomalies(anoms[::-1])
+    assert group_anomalies(anoms)[0].dominant_kpi == "erab_drop_rate"

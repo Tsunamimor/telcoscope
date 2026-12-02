@@ -210,4 +210,4 @@ jobs:
           POSTGRES_USER: telcoscope
           POSTGRES_PASSWORD: telcoscope
           REQUIRE_DB_TESTS: "1"
-        run: pytest tests/rca tests/detect -v --no-cov
+        run: pytest tests/rca tests/detect tests/incidents -v --no-cov
