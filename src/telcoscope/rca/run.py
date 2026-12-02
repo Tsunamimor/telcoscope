@@ -32,19 +32,22 @@ import psycopg
 from loguru import logger
 
 from telcoscope.config import settings
+from telcoscope.incidents.grouper import GAP_THRESHOLD
 from telcoscope.rca.engine import DEFAULT_TOP_N, evaluate_incident, load_rules
 from telcoscope.rca.persistence import persist_hypotheses
 
 _INCIDENT_QUERY = """
     SELECT
         i.incident_id, i.cell_id, i.ts_start, i.ts_end, i.severity,
-        -- same detections as the grouper, which ignores info
+        -- the grouper's detections (it ignores info), plus info detections
+        -- in the lead-in: a fault's first hour can score only info, which
+        -- would put its cause too long before the incident starts
         ARRAY(
             SELECT DISTINCT a.ts
             FROM analytics.anomalies a
             WHERE a.cell_id = i.cell_id
-              AND a.ts BETWEEN i.ts_start AND i.ts_end
-              AND a.severity <> 'info'
+              AND a.ts BETWEEN i.ts_start - %(lead_in)s AND i.ts_end
+              AND (a.severity <> 'info') = (a.ts >= i.ts_start)
             ORDER BY a.ts
         ) AS detection_times
     FROM analytics.incidents i
@@ -77,7 +80,7 @@ def main() -> int:
 
     with psycopg.connect(dsn) as conn:
         with conn.cursor() as cur:
-            cur.execute(query, {"severities": severities})
+            cur.execute(query, {"severities": severities, "lead_in": GAP_THRESHOLD})
             incidents = cur.fetchall()
 
         logger.info(
