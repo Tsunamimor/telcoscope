@@ -11,8 +11,6 @@ Pattern types:
   fault analogue).
 - ``slow_drift``: gradual degradation over hours / days (interference creep,
   ageing component analogue).
-- ``correlated_outage``: simultaneous degradation across a cluster of cells
-  (transport / backhaul failure analogue).
 - ``config_step_change``: instantaneous step in baseline coinciding with a CM
   change (parameter tuning analogue, may not be a real anomaly).
 - ``intermittent_spike``: short, repeated spikes in a counter (ping-pong
@@ -26,6 +24,8 @@ alarm or CM change that caused it, so RCA can be evaluated too:
 - ``hardware_fault``: hardware alarm, then an availability drop and a
   drop-rate rise on one cell.
 - ``config_regression``: CM change, then a KPI drop on the same cell.
+- ``correlated_outage``: transport alarm, then every cell of one eNB goes
+  partly out of service, with an accessibility drop (site outage).
 """
 
 from __future__ import annotations
@@ -140,24 +140,6 @@ def default_anomaly_plan(
                 kpi_affected=kpi,
                 magnitude=rng.uniform(0.10, 0.25),
                 description=f"Slow {kpi} drift on cell {cell_id}",
-            )
-        )
-
-    # Correlated outage: one event affecting an eNB-sized cluster
-    cluster_start_cell = rng.randint(1, max(1, num_cells - 3))
-    cluster_cells = list(range(cluster_start_cell, cluster_start_cell + 3))
-    day_offset = rng.randint(0, max(0, days - 1))
-    ts_start = start + timedelta(days=day_offset, hours=14)
-    for cell_id in cluster_cells:
-        plan.add(
-            InjectedAnomaly(
-                pattern_type="correlated_outage",
-                cell_id=cell_id,
-                ts_start=ts_start,
-                ts_end=ts_start + timedelta(hours=2),
-                kpi_affected="rrc_conn_setup_sr",
-                magnitude=0.80,
-                description=f"Transport outage affecting cluster cell {cell_id}",
             )
         )
 

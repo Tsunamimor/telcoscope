@@ -18,22 +18,7 @@
 
 ## 1. Open items
 
-### BKL-016 — `rca_004` can only fire on one eNB
-
-**Opened:** 2026-12-01 (Week 6)
-**Priority:** Low — dead rule on this topology
-**Area:** `src/telcoscope/rca/rules.yaml`, `src/telcoscope/rca/triggers/neighbour.py`
-
-**Context.** The rule needs three anomalous neighbours on the same eNB,
-but 32 of the 33 eNBs have three cells, so at most two neighbours. It
-fires only on eNB 1 (four cells), and by chance: the resolver also
-counts `info` anomalies. Separately, the `correlated_outage` pattern
-targets consecutive cell ids, which are on different eNBs.
-
-**Actions when picked up:**
-- Lower the threshold to 2, or make it a share of the eNB's cells.
-- Ignore `info` anomalies in the resolver, and re-measure chance matches.
-- Decide whether `correlated_outage` should target one eNB.
+_No open items._
 
 ---
 
@@ -263,6 +248,22 @@ or moves stale open incidents without repeating notifications (DEC-004
 amendment); `dominant_kpi` ties are now broken by KPI name. Rerunning
 `make incidents` on existing data deletes most incidents and notifies
 genuinely new ones.
+
+### CLS-021 — `rca_004` is now a site outage rule (was BKL-016)
+
+Closed 2026-12-02 (Week 6). The rule needed three anomalous neighbours, so on
+three-cell eNBs it could never fire. It now needs at least 2 neighbours
+with non-`info` detections, an availability drop of 10% or more and a
+transport alarm on the eNB (S1, SCTP, Ethernet or IP), ranking above
+`rca_001` when all neighbours are affected (DEC-006 amendment). Lowering
+the threshold alone was rejected: `rca_004` then outranked the right rule
+on a quarter to half of transport faults. `correlated_outage` is now a
+causal scenario on one eNB, expected to be explained by `rca_004`. At 100
+cells × 30 days over five seeds (two unseen), `rca_004` explains 30 of 30
+outage windows, ranked first on 149 of 150; transport faults rank the
+right rule first on all of them (`master`: 114–117 of 121–122 on seeds
+42, 1 and 7); and `rca_004` makes no chance matches. The changed test
+data shifts every seed's numbers.
 
 ---
 

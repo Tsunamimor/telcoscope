@@ -470,7 +470,7 @@ def _generate_fm_alarms(
 
     # Correlated alarms: emit an appropriate alarm just before each anomaly
     for a in plan.anomalies:
-        if a.pattern_type in {"sudden_drop", "correlated_outage"}:
+        if a.pattern_type == "sudden_drop":
             enb_id = cell_lookup[a.cell_id]["enb_id"]
             alarm_type = _alarm_for_kpi(a.kpi_affected)
             rows.append(
