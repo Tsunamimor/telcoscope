@@ -198,7 +198,9 @@ jobs:
         working-directory: dbt
         run: |
           dbt build --select mart_rca_evaluation
-          dbt show --select mart_rca_evaluation
+          # JSON, because the text table cuts off every column after the sixth
+          # (the rates); the default limit of 5 rows would hide a new scenario
+          dbt show --select mart_rca_evaluation --output json --limit 50
 
       # lint-and-test skips the DB-driven tests (its database is empty);
       # here the pipeline has populated one, so a skip is a failure.
