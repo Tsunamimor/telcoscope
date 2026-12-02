@@ -591,7 +591,7 @@ signatures, producing ranked hypotheses in
 (DEC-006 §6):
 
 - **Rule library** (`rca/rules.yaml`) — 5 seed rules covering
-  transport, hardware, CM, cluster-wide and handover patterns.
+  transport, hardware, CM, site outage and handover patterns.
 - **Schema** (`rca/schema.py`) — pydantic-validated `Rule`,
   `RuleLibrary`, and a discriminated `Trigger` union over four
   trigger types (`concurrent_fm_alarm`, `recent_cm_change`,

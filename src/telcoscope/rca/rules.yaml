@@ -20,7 +20,8 @@
 #       parameter:      optional parameter name filter
 #       scope:          'same_cell' | 'same_enb'
 #     - type: neighbour_cell_anomaly
-#       neighbour_anomalies_min: int — fires if ≥ N neighbour cells also anomalous
+#       neighbour_anomalies_min: int — fires if ≥ N other cells of the eNB have
+#                       non-info detections; strength = share of those cells
 #       within_minutes: time window
 #     - type: kpi_pattern
 #       kpi:            logical KPI name
@@ -86,18 +87,31 @@ rules:
       - "Compare KPI baseline pre/post change"
       - "Consider rollback if KPI degradation correlates strongly"
 
+  # A whole site out of service: cells down, neighbours down and a transport
+  # alarm together. Ranks above rca_001 (a degraded S1 link) when both fire.
   - id: rca_004
-    name: "Cluster-wide accessibility drop suggesting transport / EPC issue"
+    name: "Site-wide outage with transport alarm"
     kpis_affected:
       - rrc_conn_setup_sr
       - erab_setup_sr
+      - cell_availability_pct
     triggers:
       - type: neighbour_cell_anomaly
-        neighbour_anomalies_min: 3
+        neighbour_anomalies_min: 2
         within_minutes: 15
         scope: "same_enb"
-    likely_cause: "Localised transport or EPC connectivity issue affecting cluster"
-    confidence: 0.70
+      - type: kpi_pattern
+        kpi: cell_availability_pct
+        direction: drop
+        magnitude_pct: 10
+        scope: "same_cell"
+      - type: concurrent_fm_alarm
+        alarm_pattern: "^(S1|SCTP|ETH|IP|TRANSPORT)_.*(DOWN|FAILURE|UNAVAILABLE|LOSS)"
+        within_minutes: 15
+        severity_min: "major"
+        scope: "same_enb"
+    likely_cause: "Transport or EPC connectivity lost for the whole site"
+    confidence: 0.90
     suggested_actions:
       - "Check transport ring / fibre health upstream of cluster"
       - "Verify EPC interface utilisation and any rate-limit alarms"

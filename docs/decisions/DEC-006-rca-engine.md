@@ -139,6 +139,30 @@ rule keeps its strongest match (earliest on a tie). All of a rule's
 triggers must match at the same time. Detector noise can open an incident
 before the real fault, which hid the cause from a `ts_start`-only search.
 
+**Site outage rule (amended 2026-12-02, CLS-021).** `rca_004` needed three
+anomalous neighbours on the eNB, but most eNBs have three cells, so it
+could fire only on the one four-cell eNB, where it repeated `rca_001`
+on weaker evidence. It now describes a whole site out of service and
+needs all of these at once:
+
+- non-`info` detections on at least 2 other cells of the same eNB;
+- a drop of at least 10% in `cell_availability_pct` on the incident's
+  cell;
+- a major or critical transport alarm on the eNB (S1, SCTP, Ethernet
+  or IP).
+
+The neighbour strength is now the share of the eNB's other cells that
+are anomalous (previously 0.5 at the threshold, 1.0 at twice it), and
+the rule's confidence is 0.90. With every neighbour affected, it ranks
+above `rca_001` on the same S1 alarm. Rejected: lowering the threshold to
+2 on its own. `rca_004` then fired on nearly every transport fault and
+ranked above the right rule on a quarter to half of them.
+
+The synthetic `correlated_outage` pattern hit three consecutive cell ids,
+which are on different eNBs. It is now a causal scenario expected to be
+explained by `rca_004`: a transport alarm, then every cell of one eNB
+partly out of service with an accessibility drop.
+
 ---
 
 ## 4. Alternatives considered

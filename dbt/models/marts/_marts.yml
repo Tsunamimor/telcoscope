@@ -162,7 +162,7 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: ['transport_fault', 'hardware_fault', 'config_regression', 'all']
+                values: ['transport_fault', 'hardware_fault', 'config_regression', 'correlated_outage', 'all']
       - name: chance_match_rate
         description: "Share of unrelated incidents with any hypothesis"
         tests:

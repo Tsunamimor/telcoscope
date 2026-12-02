@@ -29,6 +29,7 @@ _REFERENCE_CELL_DAYS = 3000
 _TRANSPORT_FAULTS = 40
 _HARDWARE_FAULTS = 60
 _CONFIG_REGRESSIONS = 60
+_SITE_OUTAGES = 10
 
 # Keep-out either side of a scenario, so two faults never share an incident
 # (the grouper joins detections up to 2h apart).
@@ -41,6 +42,8 @@ _ALARMS_PER_CELL_DAY = 1.0
 _CM_CHANGES_PER_CELL_DAY = 0.1
 
 _S1_ALARMS = ["S1_LINK_DOWN", "S1_TRANSPORT_FAILURE"]
+# Transport alarms that aren't S1, so only rca_004 matches them
+_TRANSPORT_ALARMS = ["SCTP_ASSOCIATION_FAILURE", "ETH_LINK_DOWN"]
 _HARDWARE_ALARMS = ["BOARD_FAULT", "RRU_FAILURE", "RU_TEMPERATURE"]
 _BENIGN_ALARMS = ["TEMPERATURE_HIGH", "VSWR_MINOR", "LICENSE_WARNING"]
 
@@ -129,8 +132,8 @@ def plan_scenarios(
     """Place the causal scenarios, clear of each other and of ``existing``.
 
     Every cause falls before the impact's first hour: 2-12 minutes for
-    transport, 0-2 for hardware and 2-55 for configuration. A scenario that
-    finds no free slot is skipped with a warning.
+    transport and site outages, 0-2 for hardware and 2-55 for configuration.
+    A scenario that finds no free slot is skipped with a warning.
     """
     rng = random.Random(f"scenarios-{seed}")
     plan = ScenarioPlan()
@@ -253,6 +256,40 @@ def plan_scenarios(
             CounterMove(cell_id, counter, ts, end, factor=1.0 - magnitude) for counter in counters
         )
 
+    # Last, so that the other scenarios stay where they were for a seed
+    for _ in range(scenario_count(_SITE_OUTAGES, num_cells, days)):
+        duration = rng.randint(1, 3)
+        placed = place(lambda: cells_of[rng.choice(enb_ids)], duration)
+        if placed is None:
+            continue
+        targets, ts = placed
+        end = ts + timedelta(hours=duration)
+        down_share = rng.uniform(0.30, 0.90)
+        magnitude = rng.uniform(0.30, 0.80)
+        plan.alarms.append(
+            _alarm(
+                ts - timedelta(minutes=rng.randint(2, 12)),
+                end + timedelta(minutes=rng.randint(0, 20)),
+                enb_of[targets[0]],
+                None,
+                rng.choice(_S1_ALARMS + _TRANSPORT_ALARMS),
+                rng.choice(["major", "critical"]),
+            )
+        )
+        for cell_id in targets:
+            label("correlated_outage", cell_id, ts, end, "cell_availability_pct", down_share)
+            plan.moves.append(
+                CounterMove(cell_id, "CELL_DOWNTIME_AUTO", ts, end, offset=int(3600 * down_share))
+            )
+            plan.moves.extend(
+                CounterMove(cell_id, counter, ts, end, factor=1.0 - magnitude)
+                for counter in (
+                    "RRC_CONN_SETUP_SUCC",
+                    "ERAB_ESTAB_SUCC_INIT",
+                    "ERAB_ESTAB_SUCC_ADDED",
+                )
+            )
+
     return plan
 
 
@@ -269,8 +306,8 @@ def plan_decoys(
 
     ``num_alarms`` and ``num_cm_changes`` are the rows already planned; decoys
     top them up to the target volumes, spread over the whole period. Most
-    alarms are benign, about 10% are hardware types and 2% S1 types, so every
-    alarm rule used by a scenario can also be fooled.
+    alarms are benign, about 10% are hardware types and 2% transport types
+    (S1 or not), so every alarm rule used by a scenario can also be fooled.
     """
     rng = random.Random(f"decoys-{seed}")
     enb_of: dict[int, int] = {c["cell_id"]: c["enb_id"] for c in cells}
@@ -284,7 +321,7 @@ def plan_decoys(
         raised_at = start + timedelta(minutes=rng.randint(0, last_minute))
         kind = rng.random()
         if kind < 0.02:
-            alarm_type, severity = rng.choice(_S1_ALARMS), "major"
+            alarm_type, severity = rng.choice(_S1_ALARMS + _TRANSPORT_ALARMS), "major"
         elif kind < 0.12:
             alarm_type = rng.choice(_HARDWARE_ALARMS)
             severity = rng.choice(["minor", "warning"])
