@@ -64,6 +64,15 @@ detection has not run.
 grouping at the SQL layer in `run.py`. Info-level flags are preserved in
 `analytics.anomalies` for inspection but don't form incidents.
 
+**Dominant KPI (BKL-022 amendment).** `dominant_kpi` is the group's KPI
+with the most single-KPI detections, then the most detections, then the
+highest severity, the largest |score| and finally the name. Ties were
+broken by name alone, so throughput won 220 of 625 dev incidents. The
+Isolation Forest's KPI is its guess at the largest contributor and is
+nearly always throughput (BKL-023), so it decides only when no other
+detector names a KPI. The grouper's `Incident.tied_kpis` lists the KPIs
+tied on detection counts; it is not persisted.
+
 Detailed schema and column list in HLD §7.
 
 ## Alternatives considered

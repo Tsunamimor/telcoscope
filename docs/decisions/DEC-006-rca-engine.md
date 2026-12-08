@@ -60,7 +60,8 @@ Rules live in `rca/rules/*.yml`, one file per thematic bundle
 (`transport.yml`, `load.yml`, `config_changes.yml`, `neighbour.yml`).
 Each rule is a declarative pattern plus a confidence score and an
 explanation template. Rules load at engine startup and are validated
-against a pydantic schema in `src/telcoscope/rca/schema.py`.
+against a pydantic schema in `src/telcoscope/rca/schema.py`. A rule's
+`kpis_affected` is a filter, not documentation (§3, amended 2026-12-08).
 
 ### 2.3 Per-incident evaluation, not per-anomaly
 
@@ -173,6 +174,20 @@ The synthetic `correlated_outage` pattern hit three consecutive cell ids,
 which are on different eNBs. It is now a causal scenario expected to be
 explained by `rca_004`: a transport alarm, then every cell of one eNB
 partly out of service with an accessibility drop.
+
+**KPI filter (amended 2026-12-08, CLS-022).** `kpis_affected` lists the
+`mart_kpi_cell_hourly` columns a rule's cause can explain. The engine
+skips a rule, before resolving its triggers, when the list is non-empty
+and shares no KPI with the incident's detected KPIs: every KPI of the
+cell's non-`info` detections between `ts_start` and `ts_end`, not just
+`dominant_kpi`. If they are unknown, no rule is skipped. Hypothesis
+evidence records `detected_kpis` and `tied_kpis` for the narrator. Lists
+as audited: `rca_001` (S1) and `rca_004` (site outage) accessibility and
+availability; `rca_002` (hardware) availability and E-RAB drops; `rca_003`
+(CM change) all six; `rca_005` (handover) handover success only.
+Rejected: filtering on `dominant_kpi` alone. With ties broken by name it
+would have dropped 124 of 125 `rca_001` incidents, nearly every transport
+fault.
 
 ---
 
