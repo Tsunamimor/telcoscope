@@ -54,12 +54,13 @@ def _make_rule(
     rule_id: str = "test_rule",
     confidence: float = 1.0,
     num_triggers: int = 1,
+    kpis_affected: list[str] | None = None,
 ) -> Rule:
     """Build a Rule with ``num_triggers`` AlarmTrigger instances."""
     return Rule(
         id=rule_id,
         name=f"Test rule {rule_id}",
-        kpis_affected=["rrc_conn_setup_sr"],
+        kpis_affected=["rrc_conn_setup_sr"] if kpis_affected is None else kpis_affected,
         triggers=[
             AlarmTrigger(
                 alarm_pattern="TEST.*",
@@ -350,6 +351,114 @@ def test_detection_times_query_matches_the_grouper(conn):
         assert [r[5] for r in rows if r[1] == -2] == [[at(1), at(2), at(3), at(5), at(7)]]
     finally:
         conn.rollback()  # never commit these rows
+
+
+# ---------------------------------------------------------------------
+# kpis_affected is a filter (BKL-022)
+# ---------------------------------------------------------------------
+
+
+def _always_match(monkeypatch):
+    calls = []
+
+    def mock_resolve(incident, trigger, conn):
+        calls.append(trigger)
+        return MatchResult(evidence={}, strength=1.0)
+
+    monkeypatch.setattr("telcoscope.rca.engine.resolve", mock_resolve)
+    return calls
+
+
+def test_rule_does_not_fire_when_no_detected_kpi_is_affected(monkeypatch):
+    """Triggers would match, but the rule cannot explain the incident's KPIs."""
+    calls = _always_match(monkeypatch)
+    rule = _make_rule(rule_id="r", kpis_affected=["foo"])
+    incident = {**INCIDENT, "detected_kpis": ["bar"]}
+    assert evaluate_incident(incident, [rule], conn=None) == []  # type: ignore[arg-type]
+    assert calls == []  # skipped before any trigger is resolved
+
+
+def test_rule_fires_when_any_detected_kpi_is_affected(monkeypatch):
+    """Every detected KPI counts, not just the dominant one."""
+    _always_match(monkeypatch)
+    rule = _make_rule(rule_id="r", kpis_affected=["foo"])
+    incident = {
+        **INCIDENT,
+        "dominant_kpi": "bar",
+        "detected_kpis": ["bar", "foo"],
+        "tied_kpis": ["bar", "foo"],
+    }
+    [h] = evaluate_incident(incident, [rule], conn=None)  # type: ignore[arg-type]
+    assert h.evidence["detected_kpis"] == ["bar", "foo"]
+    assert h.evidence["tied_kpis"] == ["bar", "foo"]
+
+
+def test_only_rules_that_explain_the_kpis_fire(monkeypatch):
+    _always_match(monkeypatch)
+    rules = [
+        _make_rule(rule_id="s1", kpis_affected=["rrc_conn_setup_sr", "erab_setup_sr"]),
+        _make_rule(rule_id="ho", kpis_affected=["intra_lte_ho_sr"]),
+        _make_rule(rule_id="any", kpis_affected=[]),
+    ]
+    incident = {**INCIDENT, "detected_kpis": ["intra_lte_ho_sr"]}
+    result = evaluate_incident(incident, rules, conn=None)  # type: ignore[arg-type]
+    assert [h.rule_id for h in result] == ["ho", "any"]
+
+
+@pytest.mark.parametrize("detected", [None, []])
+def test_unknown_kpis_filter_nothing(monkeypatch, detected):
+    """No connection and no detected_kpis: the rule is not skipped."""
+    _always_match(monkeypatch)
+    rule = _make_rule(rule_id="r", kpis_affected=["foo"])
+    incident = {**INCIDENT, "detected_kpis": detected}
+    [h] = evaluate_incident(incident, [rule], conn=None)  # type: ignore[arg-type]
+    assert "detected_kpis" not in h.evidence
+
+
+def test_detected_kpis_are_read_from_the_anomalies(conn, monkeypatch):
+    """Without detected_kpis the engine reads the incident's non-info
+    detections and ranks them as the grouper does."""
+
+    def at(hour):
+        return datetime(1970, 1, 1, hour, tzinfo=UTC)
+
+    _always_match(monkeypatch)
+    rules = [
+        _make_rule(rule_id="s1", kpis_affected=["erab_setup_sr"]),
+        _make_rule(rule_id="tput", kpis_affected=["dl_user_throughput_kbps"]),
+        _make_rule(rule_id="ho", kpis_affected=["intra_lte_ho_sr"]),
+    ]
+    conn.rollback()
+    try:
+        for hour, kpi, method, severity in [
+            (3, "rrc_conn_setup_sr", "statistical", "minor"),
+            (3, "erab_setup_sr", "statistical", "major"),
+            (3, "dl_user_throughput_kbps", "isolation_forest", "critical"),
+            (4, "rrc_conn_setup_sr", "statistical", "minor"),
+            (4, "erab_setup_sr", "statistical", "major"),
+            (4, "dl_user_throughput_kbps", "isolation_forest", "critical"),
+            (2, "intra_lte_ho_sr", "statistical", "major"),  # before
+            (4, "intra_lte_ho_sr", "statistical", "info"),  # info
+        ]:
+            conn.execute(
+                """
+                INSERT INTO analytics.anomalies
+                    (ts, cell_id, kpi_name, method, score, severity, detected_at)
+                VALUES (%s, -2, %s, %s, 1, %s, NOW())
+                """,
+                (at(hour), kpi, method, severity),
+            )
+        incident = {**INCIDENT, "cell_id": -2, "ts_start": at(3), "ts_end": at(4)}
+        result = evaluate_incident(incident, rules, conn)
+    finally:
+        conn.rollback()  # never commit these rows
+    assert [h.rule_id for h in result] == ["s1", "tput"]
+    assert result[0].evidence["detected_kpis"] == [
+        "dl_user_throughput_kbps",
+        "erab_setup_sr",
+        "rrc_conn_setup_sr",
+    ]
+    assert result[0].evidence["tied_kpis"] == ["erab_setup_sr", "rrc_conn_setup_sr"]
 
 
 # ---------------------------------------------------------------------

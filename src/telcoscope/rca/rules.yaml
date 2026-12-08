@@ -8,7 +8,10 @@
 #
 #   id:                 unique rule identifier (string)
 #   name:               short human-readable description
-#   kpis_affected:      list of KPI logical names that this rule matches against
+#   kpis_affected:      KPI names (mart_kpi_cell_hourly columns) the cause can
+#                       explain. A filter, not documentation: the engine skips the
+#                       rule for an incident that detected none of them. Empty =
+#                       no filter.
 #   triggers:           list of triggers ALL of which must hold for the rule to fire
 #     - type: concurrent_fm_alarm
 #       alarm_pattern:  regex or simple string match against fm_alarms.alarm_type
@@ -36,9 +39,12 @@
 rules:
   - id: rca_001
     name: "Accessibility drop with S1 transport failure"
+    # S1 loss shows up as accessibility failures and outages, not as
+    # throughput on a working service.
     kpis_affected:
       - rrc_conn_setup_sr
       - erab_setup_sr
+      - cell_availability_pct
     triggers:
       - type: concurrent_fm_alarm
         alarm_pattern: "S1.*(LINK_DOWN|FAILURE|UNAVAILABLE)"
@@ -55,6 +61,7 @@ rules:
   - id: rca_002
     name: "Retainability degradation with hardware/board alarm"
     kpis_affected:
+      - cell_availability_pct
       - erab_drop_rate
     triggers:
       - type: concurrent_fm_alarm
@@ -71,11 +78,14 @@ rules:
 
   - id: rca_003
     name: "KPI step change immediately following CM parameter modification"
+    # A configuration change can touch any KPI.
     kpis_affected:
       - rrc_conn_setup_sr
+      - erab_setup_sr
       - erab_drop_rate
       - intra_lte_ho_sr
-      - dl_user_throughput
+      - dl_user_throughput_kbps
+      - cell_availability_pct
     triggers:
       - type: recent_cm_change
         cm_change_within_minutes: 60

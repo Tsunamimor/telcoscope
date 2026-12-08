@@ -8,7 +8,7 @@ INERROR state and cascades failures through every DB-dependent
 test in the module.
 
 This conftest probes ``analytics.incidents`` at collection time and
-marks the 11 DB-dependent tests to skip with a clear reason if the
+marks the DB-dependent tests to skip with a clear reason if the
 table isn't populated. Pure-unit tests (rule-loading, monkeypatched
 engine logic, the KPI allow-list guard) run unchanged.
 
@@ -51,6 +51,7 @@ _DB_TEST_NAMES = frozenset(
         # test_engine.py
         "test_evaluate_incident_against_real_db",
         "test_detection_times_query_matches_the_grouper",
+        "test_detected_kpis_are_read_from_the_anomalies",
         # test_persistence.py
         "test_persist_inserts_rows_with_ranks",
         "test_persist_evidence_round_trips_through_jsonb",
