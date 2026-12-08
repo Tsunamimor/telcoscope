@@ -22,8 +22,9 @@ from telcoscope.incidents.notifier import (
 )
 from telcoscope.incidents.persistence import write_incidents
 
+# score breaks dominant_kpi ties in the grouper
 _QUERY_ANOMALIES = """
-SELECT cell_id, ts, severity, method, kpi_name
+SELECT cell_id, ts, severity, method, kpi_name, score
 FROM analytics.anomalies
 WHERE severity != 'info'
 ORDER BY cell_id, ts

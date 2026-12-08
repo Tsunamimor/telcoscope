@@ -7,10 +7,11 @@ from unittest.mock import MagicMock
 
 import psycopg
 import pytest
+from psycopg.rows import dict_row
 
 from telcoscope.config import settings
 from telcoscope.incidents import persistence, run
-from telcoscope.incidents.grouper import Incident
+from telcoscope.incidents.grouper import Incident, group_anomalies
 from telcoscope.incidents.persistence import Changes, plan_changes, write_incidents
 
 _T0 = datetime(1970, 1, 1, tzinfo=UTC)
@@ -206,6 +207,26 @@ def test_run_passes_the_scored_range(monkeypatch, scored, scope):
     monkeypatch.setattr(run, "write_incidents", write)
     run.main()
     write.assert_called_once_with([], scope)
+
+
+def test_query_gives_the_grouper_scores(conn):
+    """Two detections that tie on everything but |score|. Without the score,
+    the name would pick erab_setup_sr."""
+    for kpi, score in [("erab_setup_sr", -22.7), ("rrc_conn_setup_sr", -114.8)]:
+        conn.execute(
+            """
+            INSERT INTO analytics.anomalies
+                (ts, cell_id, kpi_name, method, score, severity, detected_at)
+            VALUES (%s, %s, %s, 'statistical', %s, 'major', NOW())
+            """,
+            (_at(1), _CELL, kpi, score),
+        )
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(run._QUERY_ANOMALIES)
+        rows = [r for r in cur.fetchall() if r["cell_id"] == _CELL]
+    [incident] = group_anomalies(rows)
+    assert incident.dominant_kpi == "rrc_conn_setup_sr"
+    assert incident.tied_kpis == ("rrc_conn_setup_sr", "erab_setup_sr")
 
 
 def test_hypothesis_survives_a_move(conn):
