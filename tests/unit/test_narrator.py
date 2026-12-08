@@ -206,6 +206,33 @@ def test_mock_states_time_span_and_count(db_incident: dict) -> None:
     assert "at 2026-12-01 04:00 UTC, 1 detection." in narrate(db_incident)
 
 
+def test_mock_names_every_tied_kpi(db_incident: dict) -> None:
+    """BKL-022: the KPIs tied for dominant_kpi, from the RCA evidence."""
+    db_incident["hypotheses"][0]["evidence"].update(
+        detected_kpis=["cell_availability_pct", "erab_setup_sr", "rrc_conn_setup_sr"],
+        tied_kpis=["erab_setup_sr", "rrc_conn_setup_sr"],
+    )
+    out = narrate(db_incident)
+    assert out.startswith(
+        "[MOCK] Critical erab_setup_sr and rrc_conn_setup_sr degradation on cell 40"
+    )
+    assert "6 detections; also detected cell_availability_pct." in out
+
+
+def test_mock_lists_three_tied_kpis_from_the_record(db_incident: dict) -> None:
+    db_incident["incident"]["tied_kpis"] = ["a", "b", "c"]
+    assert narrate(db_incident).startswith("[MOCK] Critical a, b and c degradation")
+
+
+def test_mock_names_only_dominant_kpi_without_a_tie(db_incident: dict) -> None:
+    db_incident["hypotheses"][0]["evidence"].update(
+        detected_kpis=["dl_throughput_mbps", "erab_setup_sr"], tied_kpis=["dl_throughput_mbps"]
+    )
+    out = narrate(db_incident)
+    assert out.startswith("[MOCK] Critical dl_throughput_mbps degradation on cell 40")
+    assert "also detected" not in out
+
+
 def test_mock_flags_low_confidence(db_incident: dict) -> None:
     assert "Low confidence" not in narrate(db_incident)
     db_incident["hypotheses"][0]["confidence"] = 0.25

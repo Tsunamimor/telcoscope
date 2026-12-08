@@ -96,7 +96,11 @@ def _mock_narrate(incident: dict[str, Any]) -> str:
     same fields a live narrative would draw on, so the two are comparable.
     """
     record = _as_dict(incident.get("incident")) or _as_dict(incident.get("anomaly"))
+    hypotheses = [h for h in incident.get("hypotheses") or [] if isinstance(h, dict)]
     kpi = record.get("dominant_kpi") or record.get("kpi_name") or "an unspecified KPI"
+    tied, detected = _incident_kpis(record, hypotheses)
+    if len(tied) > 1:
+        kpi = _join(tied)
     cell = record.get("cell_id", "?")
     severity = str(record.get("severity") or "unknown")
 
@@ -113,9 +117,11 @@ def _mock_narrate(incident: dict[str, Any]) -> str:
     count = record.get("detection_count")
     if count:
         what += f", {count} detection{'' if count == 1 else 's'}"
+    also = [k for k in detected if k not in tied]
+    if len(tied) > 1 and also:
+        what += f"; also detected {_join(also)}"
     sentences = [what + "."]
 
-    hypotheses = [h for h in incident.get("hypotheses") or [] if isinstance(h, dict)]
     if not hypotheses:
         sentences.append("No RCA rule matched, so no clear cause identified.")
         sentences.append("Review recent alarms and configuration changes on the affected element.")
@@ -149,6 +155,27 @@ def _mock_narrate(incident: dict[str, Any]) -> str:
     if others:
         sentences.append("Other candidates: " + ", ".join(others) + ".")
     return " ".join(sentences)
+
+
+def _incident_kpis(
+    record: dict[str, Any], hypotheses: list[dict[str, Any]]
+) -> tuple[list[str], list[str]]:
+    """(KPIs tied for dominant_kpi, every KPI detected), dominant first.
+
+    From the incident record if it has them, else from the first
+    hypothesis evidence that does (the RCA engine records both). Empty
+    when neither has them.
+    """
+    sources = [record, *(_as_dict(h.get("evidence")) for h in hypotheses)]
+    source = next((s for s in sources if s.get("tied_kpis") or s.get("detected_kpis")), {})
+    tied = [str(k) for k in source.get("tied_kpis") or []]
+    detected = [str(k) for k in source.get("detected_kpis") or []]
+    return tied, detected
+
+
+def _join(items: list[str]) -> str:
+    """``a``, ``a and b``, ``a, b and c``."""
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
 def _evidence_phrases(evidence: Any) -> list[str]:

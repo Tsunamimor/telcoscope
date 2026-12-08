@@ -16,15 +16,19 @@ def _anom(
     offset_hours: float = 0,
     severity: str = "minor",
     method: str = "statistical",
-    kpi: str = "rrc_conn_setup_sr",
+    kpi: str | None = "rrc_conn_setup_sr",
+    score: float | None = None,
 ) -> dict:
-    return {
+    anom = {
         "cell_id": cell,
         "ts": T0 + timedelta(hours=offset_hours),
         "severity": severity,
         "method": method,
         "kpi_name": kpi,
     }
+    if score is not None:
+        anom["score"] = score
+    return anom
 
 
 def test_empty_input_returns_empty_list():
@@ -125,3 +129,98 @@ def test_dominant_kpi_tie_does_not_depend_on_input_order():
     anoms = [_anom(kpi="rrc_conn_setup_sr"), _anom(kpi="erab_drop_rate"), _anom(kpi=None)]
     assert group_anomalies(anoms) == group_anomalies(anoms[::-1])
     assert group_anomalies(anoms)[0].dominant_kpi == "erab_drop_rate"
+
+
+# ---------------------------------------------------------------------
+# dominant_kpi tie-break (BKL-022): single-KPI detections, then count,
+# then severity, then |score|, then name
+# ---------------------------------------------------------------------
+
+
+def _iforest(kpi: str = "dl_user_throughput_kbps", **kw) -> dict:
+    return _anom(method="isolation_forest", kpi=kpi, **kw)
+
+
+def test_tie_severity_wins():
+    anoms = [
+        _anom(offset_hours=0, kpi="dl_user_throughput_kbps", severity="minor"),
+        _anom(offset_hours=1, kpi="rrc_conn_setup_sr", severity="major"),
+    ]
+    [inc] = group_anomalies(anoms)
+    assert inc.dominant_kpi == "rrc_conn_setup_sr"
+    assert inc.tied_kpis == ("rrc_conn_setup_sr", "dl_user_throughput_kbps")
+
+
+def test_tie_score_wins_when_severity_ties():
+    anoms = [
+        _anom(offset_hours=0, kpi="dl_user_throughput_kbps", severity="major", score=-60.0),
+        _anom(offset_hours=1, kpi="erab_setup_sr", severity="major", score=-114.8),
+    ]
+    [inc] = group_anomalies(anoms)
+    assert inc.dominant_kpi == "erab_setup_sr"  # |score| counts, not its sign
+    assert inc.tied_kpis == ("erab_setup_sr", "dl_user_throughput_kbps")
+
+
+def test_tie_name_wins_when_everything_else_ties():
+    anoms = [
+        _anom(offset_hours=0, kpi="rrc_conn_setup_sr", score=10.0),
+        _anom(offset_hours=1, kpi="erab_setup_sr", score=-10.0),
+    ]
+    [inc] = group_anomalies(anoms)
+    assert inc.dominant_kpi == "erab_setup_sr"
+    assert inc.tied_kpis == ("erab_setup_sr", "rrc_conn_setup_sr")
+
+
+def test_missing_score_counts_as_zero():
+    anoms = [
+        _anom(offset_hours=0, kpi="erab_setup_sr"),
+        _anom(offset_hours=1, kpi="rrc_conn_setup_sr", score=0.5),
+    ]
+    assert group_anomalies(anoms)[0].dominant_kpi == "rrc_conn_setup_sr"
+
+
+def test_single_kpi_detections_beat_the_isolation_forest_guess():
+    """Isolation Forest's KPI is a guess; a critical one still loses the tie.
+
+    The dev data's cell 18 S1 fault: two throughput detections from the
+    Isolation Forest (critical), two each of rrc and erab from the
+    statistical detector.
+    """
+    anoms = [
+        _anom(offset_hours=0, kpi="rrc_conn_setup_sr", severity="minor", score=-22.7),
+        _anom(offset_hours=0, kpi="erab_setup_sr", severity="major", score=-114.8),
+        _iforest(offset_hours=0, severity="critical"),
+        _anom(offset_hours=1, kpi="rrc_conn_setup_sr", severity="minor", score=-20.1),
+        _anom(offset_hours=1, kpi="erab_setup_sr", severity="major", score=-114.3),
+        _iforest(offset_hours=1, severity="critical"),
+    ]
+    [inc] = group_anomalies(anoms)
+    assert inc.dominant_kpi == "erab_setup_sr"
+    assert inc.tied_kpis == ("erab_setup_sr", "rrc_conn_setup_sr")
+
+
+def test_isolation_forest_decides_when_nothing_else_does():
+    anoms = [
+        _iforest(offset_hours=0),
+        _iforest(offset_hours=1),
+        _iforest(offset_hours=1.5, kpi="intra_lte_ho_sr"),
+    ]
+    [inc] = group_anomalies(anoms)
+    assert inc.dominant_kpi == "dl_user_throughput_kbps"
+    assert inc.tied_kpis == ("dl_user_throughput_kbps",)
+
+
+def test_more_detections_beat_a_higher_severity():
+    anoms = [
+        _anom(offset_hours=0, kpi="erab_drop_rate"),
+        _anom(offset_hours=0.5, kpi="erab_drop_rate"),
+        _anom(offset_hours=1, kpi="rrc_conn_setup_sr", severity="critical"),
+    ]
+    [inc] = group_anomalies(anoms)
+    assert inc.dominant_kpi == "erab_drop_rate"
+    assert inc.tied_kpis == ("erab_drop_rate",)
+
+
+def test_no_kpi_means_no_dominant_or_tied_kpis():
+    [inc] = group_anomalies([_anom(kpi=None)])
+    assert (inc.dominant_kpi, inc.tied_kpis) == (None, ())
