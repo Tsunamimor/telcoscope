@@ -15,6 +15,10 @@ GAP_THRESHOLD = timedelta(hours=2)
 _SEVERITY_RANK = {"info": 0, "minor": 1, "major": 2, "critical": 3}
 _RANK_TO_SEVERITY = {v: k for k, v in _SEVERITY_RANK.items()}
 
+# Detectors that score a whole row of KPIs and only guess which one
+# contributed most (isolation.py: largest |value - median|, unscaled).
+_MULTIVARIATE_METHODS = frozenset({"isolation_forest"})
+
 
 @dataclass(frozen=True)
 class Incident:
@@ -27,12 +31,17 @@ class Incident:
     detection_count: int
     methods: tuple[str, ...]
     dominant_kpi: str | None
+    # Every KPI whose detection counts tie with dominant_kpi's, in
+    # _rank_kpis order (dominant_kpi first). One entry when there is no
+    # tie, empty when no detection names a KPI. Not persisted.
+    tied_kpis: tuple[str, ...] = ()
 
 
 def group_anomalies(anomalies: list[dict]) -> list[Incident]:
     """Collapse a list of anomaly dicts into incidents.
 
-    Each anomaly dict must have: cell_id, ts, severity, method, kpi_name.
+    Each anomaly dict must have: cell_id, ts, severity, method, kpi_name;
+    score is optional (it breaks dominant_kpi ties).
     Incidents are formed by walking anomalies sorted by (cell_id, ts) and
     starting a new group whenever the cell changes or the gap exceeds
     GAP_THRESHOLD.
@@ -42,7 +51,7 @@ def group_anomalies(anomalies: list[dict]) -> list[Incident]:
 
     sorted_anoms = sorted(
         anomalies,
-        # KPI too, so that a dominant_kpi tie doesn't depend on input order
+        # KPI too, so a group never depends on input order
         key=lambda a: (a["cell_id"], a["ts"], a.get("kpi_name") or ""),
     )
 
@@ -64,11 +73,46 @@ def group_anomalies(anomalies: list[dict]) -> list[Incident]:
     return incidents
 
 
+_Strength = tuple[int, int, int, float]
+
+
+def _kpi_strength(group: list[dict]) -> dict[str, _Strength]:
+    """Per KPI: (single-KPI detections, all detections, top severity, top |score|)."""
+    single: Counter[str] = Counter()
+    total: Counter[str] = Counter()
+    severity: dict[str, int] = {}
+    score: dict[str, float] = {}
+    for a in group:
+        kpi = a.get("kpi_name")
+        if not kpi:
+            continue
+        total[kpi] += 1
+        single[kpi] += a.get("method") not in _MULTIVARIATE_METHODS
+        severity[kpi] = max(severity.get(kpi, 0), _SEVERITY_RANK.get(a["severity"], 0))
+        score[kpi] = max(score.get(kpi, 0.0), abs(float(a.get("score") or 0.0)))
+    return {k: (single[k], total[k], severity[k], score[k]) for k in total}
+
+
+def _rank_kpis(strength: dict[str, _Strength]) -> list[str]:
+    """The KPIs, strongest evidence first.
+
+    Order: most single-KPI detections, then most detections, then highest
+    severity, then largest absolute score, then name (so the order never
+    depends on input order). A multivariate detector's KPI is only its
+    guess at the biggest contributor, so it decides only when nothing
+    else does. An anomaly without a ``score`` counts as 0.
+    """
+    return sorted(strength, key=lambda k: (*(-x for x in strength[k]), k))
+
+
 def _group_to_incident(group: list[dict]) -> Incident:
     max_rank = max(_SEVERITY_RANK.get(a["severity"], 0) for a in group)
     methods = tuple(sorted({a["method"] for a in group}))
-    kpi_counts = Counter(a["kpi_name"] for a in group if a.get("kpi_name"))
-    dominant_kpi = kpi_counts.most_common(1)[0][0] if kpi_counts else None
+    strength = _kpi_strength(group)
+    ranked = _rank_kpis(strength)
+    dominant_kpi = ranked[0] if ranked else None
+    # Tied: as many single-KPI and total detections as the dominant KPI.
+    tied_kpis = tuple(k for k in ranked if strength[k][:2] == strength[ranked[0]][:2])
 
     return Incident(
         cell_id=group[0]["cell_id"],
@@ -78,4 +122,5 @@ def _group_to_incident(group: list[dict]) -> Incident:
         detection_count=len(group),
         methods=methods,
         dominant_kpi=dominant_kpi,
+        tied_kpis=tied_kpis,
     )
