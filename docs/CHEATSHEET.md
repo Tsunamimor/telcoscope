@@ -234,3 +234,81 @@ cd /tmp && docker compose -f verify/infra/docker/docker-compose.yml down -v && r
 ```
 
 *Update this block as new weeks add steps. `make narrate` runs in mock mode here; the clean-room test needs no `ANTHROPIC_API_KEY`.*
+
+## Working with agents
+
+Use a sub-agent (fresh `claude` session in a worktree) for well-bounded, mechanically verifiable tasks — where "success" is objective (tests pass, no warnings, expected output format). Keep interactive work (design decisions, prose writing, UI iteration) in a direct Claude session.
+
+### When to use one vs not
+
+**Good agent tasks:** mechanical refactors (BKL-007 YAML rewrap), well-scoped feature work with a clear interface (BKL-022 narrator correction), backlog audits, coverage improvements, dependency bumps, docs sync.
+
+**Not good agent tasks:** design decisions with real trade-offs, UI iteration, essay / case-study writing, anything your telecom domain judgement is the only check for.
+
+### Per-task flow
+
+```bash
+# 1. Create isolated worktree off master
+cd /d/Paddy/GitHub/Telcoscope
+git worktree add ../Telcoscope-xxx -b wk6/xxx master
+
+# 2. Enter + launch (winpty needed on Git Bash for interactive TTY)
+cd /d/Paddy/GitHub/Telcoscope-xxx
+winpty claude
+
+# 3. Paste brief at the > prompt
+#    If Enter doesn't submit: Ctrl+J
+
+# 4. Review agent reports + PR on GitHub as you would a colleague's
+
+# 5. After merge, clean up
+cd /d/Paddy/GitHub/Telcoscope
+git worktree remove ../Telcoscope-xxx
+git branch -D wk6/xxx
+```
+
+### Brief template
+
+Every brief should have:
+
+1. **Goal** — one line, references the backlog item or ADR
+2. **Context** — what already exists, pointer to git log pattern if relevant
+3. **Design decisions** — what's confirmed (so the agent doesn't ask)
+4. **What to build** — files to create/modify, concrete shapes
+5. **Success criteria** — objective, testable
+6. **Scope — do NOT** — explicit no-go list
+7. **Git flow** — commit shape, PR body expectations, "STOP do not merge"
+
+### Auto vs manual mode
+
+- **Manual** (default): agent asks approval per tool call. Slow but catches surprises. Use for first-time task patterns.
+- **Auto** (`Shift+Tab`): agent runs through without stopping. Faster, use once you trust the pattern. Always still review the final PR.
+
+### Known Git Bash gotchas
+
+| Symptom | Fix |
+|---|---|
+| `claude: command not found` after install | `export PATH="$HOME/.local/bin:$PATH"` in `~/.bashrc`, then `source ~/.bashrc` |
+| `claude` runs non-interactively ("no stdin data received") | prefix with `winpty claude` |
+| Enter doesn't submit at agent `>` prompt | Try `Ctrl+J`, or restart with `winpty claude --continue` |
+| `md` not found trying to create a dir | Use `mkdir` (Windows `md` is cmd-only) |
+
+### Reviewing agent PRs
+
+Treat like a colleague's PR:
+- Read the full diff on GitHub
+- Confirm scope — did it touch anything outside the brief?
+- Run tests locally if the PR affects code
+- Sample output (narratives, charts) if the change affects user-visible content
+- Check the agent's self-report for honest limits (did it skip anything? did it run deliberate-breakage tests to prove coverage?)
+
+### Observed collaboration pattern
+
+Human domain expertise + agent code-reading + architectural judgement = better than any one alone. Example: BKL-022 — human spotted telecom-wrong narrative output; agent read code and found the real bug was in the grouper tie-breaking, not where I'd first proposed; corrected fix landed upstream of both intuitions.
+
+### Known failure modes
+
+- Agent can't catch domain-wrong output (e.g. telecom-implausible narratives) that you'd spot immediately. Always sample.
+- Context exhaustion on long sessions — start fresh for unrelated new tasks.
+- Scaffold vs greenfield conventions — agents respect existing scaffold conventions (e.g. "mock-default"); call it out in the brief if a convention should change.
+- Whimsical status messages (`Zigzagging…`, `Bunning…`, `Sautéed…`) are the model thinking, not errors.
