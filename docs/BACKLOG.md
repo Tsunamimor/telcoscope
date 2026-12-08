@@ -130,73 +130,6 @@ is a more coherent story for a telecom operator audience than
 pitch upgrade from "small enough to run on a laptop" to "runs
 entirely on a laptop with no external services".
 
-### BKL-022 — Fix `dominant_kpi` ties and enforce `rule.kpis_affected`
-
-**Opened:** 2026-12-08 (surfaced during Week 5 Day 3 narrator review)
-**Priority:** HIGH — telecom correctness bug visible in narrator output
-**Area:** `src/telcoscope/incidents/grouper.py`, `src/telcoscope/rca/engine.py`, `src/telcoscope/rca/rules.yaml`, `src/telcoscope/narrate/llm.py`
-
-**Context.** The narrator review surfaced narratives such as:
-- Incident: `dl_user_throughput_kbps` degradation on cell 18
-- Fired: rca_001 (S1 transport failure)
-- Narrator output: "Most likely cause: S1 transport degradation
-  between eNB and EPC"
-
-Read literally, that is wrong: S1 transport failures show up as
-accessibility problems (RRC/ERAB setup failures, cell outages), not
-as throughput degradation on a working service. A 3GPP ops engineer
-reading it would lose confidence in the whole system.
-
-On dev (seed 42) the cause is right and the KPI label is wrong. Each
-of the six cell 18 incidents topped by rca_001 has as many
-`rrc_conn_setup_sr` and `erab_setup_sr` detections as
-`dl_user_throughput_kbps` ones (2 or 3 each), and 122 of the 125
-incidents topped by rca_001 overlap an injected transport fault. The
-grouper picks `dominant_kpi` as the most detected KPI, and breaks ties
-alphabetically, so `dl_user_throughput_kbps` wins: 220 of 625
-incidents have a tie, and 124 of the 125 rca_001 incidents are
-labelled throughput.
-
-Separately, `Rule.kpis_affected` is declared per rule but never
-enforced, so a rule can fire on an incident whose KPIs it cannot
-explain.
-
-Enforcing `kpis_affected` against `dominant_kpi` as it stands would
-make rca_001 skip 124 of its 125 incidents, and right-rule-first on
-transport faults would fall from 122 of 122 to about zero. The tie
-has to be fixed first, and the filter should look at every KPI the
-incident detected.
-
-**Actions when picked up:**
-- Grouper: break `dominant_kpi` ties by the strongest detection
-  (severity, then score) instead of by name, or store every KPI the
-  incident detected (e.g. a `kpis` array) next to `dominant_kpi`.
-- Engine: in `evaluate_incident`, skip a rule whose `kpis_affected`
-  is non-empty and shares no KPI with the incident's detected KPIs
-  (not just `dominant_kpi`).
-- `rules.yaml`: fix `rca_003`'s `dl_user_throughput` to
-  `dl_user_throughput_kbps` (the filter would never match it), and
-  audit each rule's list against telecom reality. Proposed:
-  - rca_001 S1: `[rrc_conn_setup_sr, erab_setup_sr, cell_availability_pct]`
-  - rca_002 hardware: `[cell_availability_pct, erab_drop_rate]`
-  - rca_003 CM change: all 6 KPIs (config changes can touch
-    anything; it lists 4 today)
-  - rca_004 site outage: `[cell_availability_pct, rrc_conn_setup_sr, erab_setup_sr]`
-  - rca_005 handover: `[intra_lte_ho_sr]` only
-- A test that the KPI names in `rules.yaml` exist in the KPI
-  definitions.
-- Narrator: name the KPIs that tied rather than one picked by
-  alphabet, so the narrative's "what" matches the evidence.
-- Engine unit test: a rule declaring `kpis_affected: ["foo"]` does
-  NOT fire for an incident whose KPIs are `["bar"]`, even if its
-  triggers would otherwise match.
-- Re-run `make incidents && make rca && NARRATE_FORCE_REFRESH=1 make narrate`
-  and `mart_rca_evaluation` over the usual seeds: right rule first
-  and chance matches must not get worse. Sample 5 narratives and
-  confirm the causal associations hold up to a telecom read.
-- Update DEC-006 (the rule schema in §2.2 and §3) to note that
-  `kpis_affected` is a *filter*, not documentation.
-
 ### BKL-023 — Fix Isolation Forest KPI attribution (`kpi_name`)
 
 **Opened:** 2026-12-08 (surfaced while implementing BKL-022, PR #31)
@@ -484,6 +417,25 @@ outage windows, ranked first on 149 of 150; transport faults rank the
 right rule first on all of them (`master`: 114–117 of 121–122 on seeds
 42, 1 and 7); and `rca_004` makes no chance matches. The changed test
 data shifts every seed's numbers.
+
+### CLS-022 — `dominant_kpi` ties fixed, `kpis_affected` enforced (was BKL-022)
+
+Closed 2026-12-08 (Week 6, PR #31). The grouper broke `dominant_kpi` ties by
+name, so S1 transport faults read as throughput degradation (124 of 125
+`rca_001` incidents). KPIs now rank by single-KPI detections, then all
+detections, severity, |score| and name; the Isolation Forest's KPI decides
+only when nothing else does, as it is nearly always throughput (BKL-023).
+Severity first, as proposed, left all 124 on throughput. The engine skips a
+rule whose `kpis_affected` shares no KPI with any the incident detected
+(DEC-006 amendment), `rca_003`'s throughput KPI is spelt right, and the
+lists follow the proposed audit. A test checks every rule KPI against
+`mart_kpi_cell_hourly`. The mock narrator names every tied KPI. On dev
+(seed 42) `rca_001` incidents now read `erab_setup_sr` (114) or
+`rrc_conn_setup_sr` (10), hypotheses fall from 304 to 300, and
+`mart_rca_evaluation` is unchanged: 272 of 272 windows rank the right rule
+first, 0 chance matches in 331 unrelated incidents. Other seeds were not
+run. `incidents/run.py` does not select `score`, so that tie-break is
+inert in `make incidents`.
 
 ---
 
