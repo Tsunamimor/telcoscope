@@ -197,6 +197,49 @@ incident detected.
 - Update DEC-006 (the rule schema in §2.2 and §3) to note that
   `kpis_affected` is a *filter*, not documentation.
 
+### BKL-023 — Fix Isolation Forest KPI attribution (`kpi_name`)
+
+**Opened:** 2026-12-08 (surfaced while implementing BKL-022, PR #31)
+**Priority:** HIGH — correctness bug in detector output; BKL-022 works around it downstream
+**Area:** `src/telcoscope/detect/isolation.py`, `src/telcoscope/incidents/grouper.py`
+
+**Context.** The Isolation Forest scores a whole row of KPIs, then
+labels each detection with the KPI that "most contributed": the one
+with the largest `|value - column median|` (`dominant_kpi()` in
+`isolation.py`). The distance is unscaled, so throughput (median about
+48,400 kbps, IQR about 12,400) always beats the % KPIs (median about
+99). On dev (seed 42), 1,439 of 1,440 IF detections are labelled
+`dl_user_throughput_kbps`. Of the 616 non-info IF detections inside
+an injected fault window, 1 names the injected KPI; the statistical
+detector gets 810 of 1,391.
+
+This is what made rca_001 incidents read as throughput problems:
+critical IF "throughput" detections tied with real `rrc_conn_setup_sr`
+/ `erab_setup_sr` ones. BKL-022 works around it: the grouper ranks
+single-KPI detections ahead of IF's guess (`_MULTIVARIATE_METHODS`),
+and the RCA filter still counts IF's KPI as detected. So narratives
+say "also detected dl_user_throughput_kbps" on transport faults, and
+`mart_detector_evaluation` per-KPI views inherit the wrong label.
+
+**Actions when picked up:**
+- Scale each KPI's distance before taking the max: robust z-score
+  (`|value - median| / MAD`, or IQR), with medians and spreads per
+  cell type, matching the per-cell-type models. Guard zero spread.
+- Consider the model's own attribution instead (e.g. per-feature
+  path-length contribution or SHAP). Heavier; only if scaling isn't
+  good enough.
+- Test: a row where only `rrc_conn_setup_sr` moves (a few % points)
+  while throughput is at its median is labelled `rrc_conn_setup_sr`.
+- Measure attribution against `analytics.synth_truth.kpi_affected`
+  before and after. Note that synth uses the logical name
+  `dl_user_throughput` (`synth/anomalies.py`, `generator.py`,
+  `scenarios.py`), not the mart column `dl_user_throughput_kbps`, so
+  map it (or rename it in synth) before comparing.
+- Re-run `make detect && make incidents && make rca &&
+  NARRATE_FORCE_REFRESH=1 make narrate`. Then decide whether the
+  grouper still needs to demote IF (`_MULTIVARIATE_METHODS`) or can
+  treat it like the other detectors.
+
 ---
 
 ## 2. Recently closed
