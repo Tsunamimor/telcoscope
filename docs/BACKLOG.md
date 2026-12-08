@@ -200,7 +200,7 @@ incident detected.
 ### BKL-023 — Fix Isolation Forest KPI attribution (`kpi_name`)
 
 **Opened:** 2026-12-08 (surfaced while implementing BKL-022, PR #31)
-**Priority:** HIGH — correctness bug in detector output; BKL-022 works around it downstream
+**Priority:** Medium — correctness bug in detector output, but once BKL-022 (PR #31) lands it no longer sets the narratives' headline KPI
 **Area:** `src/telcoscope/detect/isolation.py`, `src/telcoscope/incidents/grouper.py`
 
 **Context.** The Isolation Forest scores a whole row of KPIs, then
