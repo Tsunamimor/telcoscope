@@ -4,11 +4,14 @@ Generates human-readable incident summaries by passing the structured incident
 record (anomaly + ranked RCA hypotheses + supporting evidence) to a Claude
 model via the Anthropic API.
 
-Has two modes, configured via ``settings.narrator_mode``:
+Has two modes, configured via ``settings.narrator_mode`` or the ``mode``
+argument of ``narrate``:
 
 - ``mock``: returns a deterministic, template-based summary. Used in CI and
-  when no API key is configured.
-- ``live``: calls the Anthropic API. Requires ``settings.anthropic_api_key``.
+  in tests. Nothing leaves the machine.
+- ``live``: calls the Anthropic API. Requires ``settings.anthropic_api_key``
+  and raises without it, rather than writing mock text where live text was
+  asked for.
 
 The mock mode is the default — the live mode is opt-in to avoid surprising
 the user with API charges.
@@ -16,7 +19,13 @@ the user with API charges.
 
 from __future__ import annotations
 
-from typing import Any
+import json
+import random
+import time
+from collections.abc import Callable
+from datetime import datetime
+from functools import lru_cache
+from typing import Any, Literal
 
 from loguru import logger
 
@@ -36,75 +45,259 @@ when present.
 - If confidence in the root cause is low, say so explicitly.
 """
 
+Mode = Literal["mock", "live"]
 
-def narrate(incident: dict[str, Any]) -> str:
+# Below this, the narrative says the cause is uncertain. Rule confidences
+# start at 0.70-0.90 and are scaled by the weakest trigger's strength, so a
+# hypothesis under 0.5 rests on at least one weak trigger.
+LOW_CONFIDENCE = 0.5
+
+# Live mode: attempts on 429, 5xx (529 overloaded included) and connection
+# errors before the error is raised.
+MAX_ATTEMPTS = 5
+_BACKOFF_BASE_S = 2.0
+_BACKOFF_MAX_S = 60.0
+
+
+def narrate(incident: dict[str, Any], *, mode: Mode | None = None) -> str:
     """Produce a human-readable incident narrative.
 
     Parameters
     ----------
     incident:
-        Structured incident record. Expected keys: ``anomaly``, ``hypotheses``,
-        ``alarms``, ``cm_changes``, ``neighbour_anomalies``, ``cell_context``.
+        Structured incident record. ``narrate.run`` passes ``incident`` (the
+        ``analytics.incidents`` row) and ``hypotheses`` (the top-N
+        ``analytics.rca_hypotheses`` rows by rank, each with its JSONB
+        ``evidence``). The older shape with an ``anomaly`` record and
+        hypotheses carrying ``likely_cause`` directly is also accepted. Any
+        key may be missing.
+    mode:
+        ``mock`` or ``live``; defaults to ``settings.narrator_mode``.
 
     Returns:
     -------
     A short paragraph describing the incident for an on-call engineer.
     """
-    if settings.narrator_mode == "mock" or not settings.anthropic_api_key:
+    mode = mode or settings.narrator_mode
+    if mode == "mock":
         return _mock_narrate(incident)
-    return _live_narrate(incident)
+    if mode == "live":
+        return _live_narrate(incident)
+    raise ValueError(f"unknown narrator mode {mode!r} (expected 'mock' or 'live')")
+
+
+# --- mock -------------------------------------------------------------------
 
 
 def _mock_narrate(incident: dict[str, Any]) -> str:
-    """Deterministic, template-based narrative for CI / offline use."""
-    anomaly = incident.get("anomaly", {})
-    kpi = anomaly.get("kpi_name", "an unspecified KPI")
-    cell = anomaly.get("cell_id", "?")
-    severity = anomaly.get("severity", "unknown")
-    value = anomaly.get("kpi_value", "?")
-    baseline = anomaly.get("baseline", "?")
+    """Deterministic, template-based narrative for CI / offline use.
 
-    hypotheses = incident.get("hypotheses", [])
-    top_cause = hypotheses[0]["likely_cause"] if hypotheses else "no clear cause identified"
-    top_confidence = hypotheses[0].get("confidence", 0.0) if hypotheses else 0.0
+    Follows the system prompt's order (what, where, cause, action) from the
+    same fields a live narrative would draw on, so the two are comparable.
+    """
+    record = _as_dict(incident.get("incident")) or _as_dict(incident.get("anomaly"))
+    kpi = record.get("dominant_kpi") or record.get("kpi_name") or "an unspecified KPI"
+    cell = record.get("cell_id", "?")
+    severity = str(record.get("severity") or "unknown")
 
-    return (
-        f"[MOCK] {severity.title()} {kpi} degradation detected on cell {cell} "
-        f"(observed {value}, baseline {baseline}). Most likely cause: "
-        f"{top_cause} (confidence {top_confidence:.0%}). Review recent alarms "
-        f"and configuration changes on the affected element."
+    what = f"[MOCK] {severity.title()} {kpi} degradation on cell {cell}"
+    if "kpi_value" in record or "baseline" in record:
+        what += (
+            f" (observed {record.get('kpi_value', '?')}, baseline {record.get('baseline', '?')})"
+        )
+    start, end = record.get("ts_start"), record.get("ts_end")
+    if start and end and _fmt_ts(end) != _fmt_ts(start):
+        what += f" from {_fmt_ts(start)} to {_fmt_ts(end)}"
+    elif start:
+        what += f" at {_fmt_ts(start)}"
+    count = record.get("detection_count")
+    if count:
+        what += f", {count} detection{'' if count == 1 else 's'}"
+    sentences = [what + "."]
+
+    hypotheses = [h for h in incident.get("hypotheses") or [] if isinstance(h, dict)]
+    if not hypotheses:
+        sentences.append("No RCA rule matched, so no clear cause identified.")
+        sentences.append("Review recent alarms and configuration changes on the affected element.")
+        return " ".join(sentences)
+
+    top = hypotheses[0]
+    snapshot = _as_dict(_as_dict(top.get("evidence")).get("rule_snapshot"))
+    cause = top.get("likely_cause") or snapshot.get("likely_cause") or "an unnamed cause"
+    confidence = _as_float(top.get("confidence"))
+    rule = f"{top['rule_id']}, " if top.get("rule_id") else ""
+    sentences.append(f"Most likely cause: {cause} ({rule}confidence {confidence:.0%}).")
+
+    cited = _evidence_phrases(top.get("evidence"))
+    if cited:
+        sentences.append("Evidence: " + "; ".join(cited) + ".")
+
+    actions = [a for a in snapshot.get("suggested_actions") or [] if isinstance(a, str)]
+    action = (
+        actions[0]
+        if actions
+        else ("Review recent alarms and configuration changes on the affected element")
     )
+    sentences.append(f"Suggested action: {action.rstrip('.')}.")
+
+    if confidence < LOW_CONFIDENCE:
+        sentences.append("Low confidence: treat this cause as a lead, not a diagnosis.")
+
+    others = [
+        f"{h.get('rule_id', '?')} ({_as_float(h.get('confidence')):.0%})" for h in hypotheses[1:]
+    ]
+    if others:
+        sentences.append("Other candidates: " + ", ".join(others) + ".")
+    return " ".join(sentences)
 
 
-def _live_narrate(incident: dict[str, Any]) -> str:
-    """Live call to the Anthropic API."""
+def _evidence_phrases(evidence: Any) -> list[str]:
+    """One phrase per trigger in a hypothesis's evidence."""
+    if isinstance(evidence, list):  # older shape: ready-made strings
+        return [str(e) for e in evidence]
+    triggers = _as_dict(evidence).get("triggers") or []
+    return [_trigger_phrase(t) for t in triggers if isinstance(t, dict)]
+
+
+def _trigger_phrase(t: dict[str, Any]) -> str:
+    """Describe one trigger's evidence, tolerating missing fields."""
+    kind = t.get("type")
+    if kind == "concurrent_fm_alarm":
+        where = f" on eNB {t['enb_id']}" if t.get("enb_id") is not None else ""
+        if t.get("matched_cell_id") is not None:
+            where = f" on cell {t['matched_cell_id']}"
+        when = f" raised {_fmt_ts(t['raised_at'])}" if t.get("raised_at") else ""
+        return f"{t.get('severity', '?')} {t.get('alarm_type', 'alarm')}{where}{when}"
+    if kind == "recent_cm_change":
+        phrase = f"{t.get('parameter', 'a parameter')} changed"
+        if "old_value" in t or "new_value" in t:
+            phrase += f" from {t.get('old_value', '?')} to {t.get('new_value', '?')}"
+        if t.get("matched_cell_id") is not None:
+            phrase += f" on cell {t['matched_cell_id']}"
+        if t.get("changed_by"):
+            phrase += f" by {t['changed_by']}"
+        if t.get("changed_at"):
+            phrase += f" at {_fmt_ts(t['changed_at'])}"
+        return phrase
+    if kind == "neighbour_cell_anomaly":
+        ids = ", ".join(str(c) for c in t.get("neighbour_cell_ids") or [])
+        count = t.get("neighbour_cell_count", "?")
+        total = t.get("neighbour_cells_total")
+        phrase = f"{count} of {total}" if total is not None else f"{count}"
+        phrase += " other cells on the eNB anomalous"
+        return phrase + (f" (cells {ids})" if ids else "")
+    if kind == "kpi_pattern":
+        change = t.get("pct_change")
+        phrase = f"{t.get('kpi', 'a KPI')} {t.get('direction', 'change')}"
+        if isinstance(change, int | float):
+            phrase += f" of {abs(change):.1f}%"
+        if "baseline_value" in t and "current_value" in t:
+            phrase += f" ({_fmt_num(t['baseline_value'])} to {_fmt_num(t['current_value'])})"
+        return phrase
+    return f"{kind or 'unknown'} trigger"
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _as_float(value: Any) -> float:
     try:
-        from anthropic import Anthropic
-    except Exception as e:
-        logger.warning("Description of what silently failed: {}", e)
-        return _mock_narrate(incident)
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
 
-    client = Anthropic(api_key=settings.anthropic_api_key)
+
+def _fmt_num(value: Any) -> str:
+    return f"{value:.1f}" if isinstance(value, int | float) else str(value)
+
+
+def _fmt_ts(value: Any) -> str:
+    """``2026-12-01 04:00 UTC`` for datetimes and ISO strings; else as is."""
+    if isinstance(value, str):
+        text = value
+        try:
+            value = datetime.fromisoformat(text)
+        except ValueError:
+            return text
+    if isinstance(value, datetime):
+        suffix = " UTC" if value.utcoffset() is not None and not value.utcoffset() else ""
+        return value.strftime("%Y-%m-%d %H:%M") + suffix
+    return str(value)
+
+
+# --- live -------------------------------------------------------------------
+
+
+def _live_narrate(incident: dict[str, Any], *, sleep: Callable[[float], None] = time.sleep) -> str:
+    """Live call to the Anthropic API, retrying with backoff on 429 and 5xx."""
+    if not settings.anthropic_api_key:
+        raise RuntimeError(
+            "Live narration needs ANTHROPIC_API_KEY; unset NARRATE_MODE to use mock mode"
+        )
+    import anthropic
+
+    client = _client(settings.anthropic_api_key)
     user_content = _format_incident_for_prompt(incident)
 
-    message = client.messages.create(
-        model=settings.anthropic_model,
-        max_tokens=400,
-        system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": user_content}],
-    )
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        try:
+            message = client.messages.create(
+                model=settings.anthropic_model,
+                max_tokens=400,
+                temperature=0,
+                system=SYSTEM_PROMPT,
+                messages=[{"role": "user", "content": user_content}],
+            )
+            break
+        except (
+            anthropic.RateLimitError,
+            anthropic.InternalServerError,
+            anthropic.OverloadedError,
+            anthropic.APIConnectionError,
+        ) as e:
+            if attempt == MAX_ATTEMPTS:
+                raise
+            response = getattr(e, "response", None)
+            retry_after = response.headers.get("retry-after") if response is not None else None
+            delay = _backoff(attempt, retry_after)
+            logger.warning(
+                "{} (attempt {}/{}), retrying in {:.1f}s",
+                type(e).__name__,
+                attempt,
+                MAX_ATTEMPTS,
+                delay,
+            )
+            sleep(delay)
 
-    # Extract text from the first content block.
+    if message.stop_reason == "max_tokens":
+        logger.warning("Narrative hit max_tokens and may be cut off")
     parts = [b.text for b in message.content if b.type == "text"]
     return "".join(parts).strip()
 
 
+def _backoff(attempt: int, retry_after: str | None) -> float:
+    """The server's ``retry-after`` if given, else exponential with jitter."""
+    try:
+        if retry_after is not None:
+            return min(float(retry_after), _BACKOFF_MAX_S)
+    except ValueError:
+        pass
+    return min(_BACKOFF_BASE_S * 2.0 ** (attempt - 1) + random.uniform(0, 1), _BACKOFF_MAX_S)
+
+
+@lru_cache(maxsize=1)
+def _client(api_key: str) -> Any:
+    """One client per key; ``_live_narrate`` does the retries."""
+    from anthropic import Anthropic
+
+    return Anthropic(api_key=api_key, max_retries=0)
+
+
 def _format_incident_for_prompt(incident: dict[str, Any]) -> str:
     """Render an incident dict into a human-readable prompt block."""
-    import json
-
     return (
         "Incident details (JSON):\n\n"
-        f"{json.dumps(incident, indent=2, default=str)}\n\n"
+        f"{json.dumps(incident, indent=2, default=str, sort_keys=True)}\n\n"
         "Write the incident summary."
     )

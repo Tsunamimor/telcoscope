@@ -98,3 +98,7 @@ incidents:  ## Group detections into incidents and upsert
 .PHONY: rca
 rca:  ## Evaluate RCA rules against incidents and persist top-N hypotheses
 	python -m telcoscope.rca.run
+
+.PHONY: narrate
+narrate:  ## Write an incident narrative from its top-N RCA hypotheses (mock unless NARRATE_MODE=live)
+	python -m telcoscope.narrate.run

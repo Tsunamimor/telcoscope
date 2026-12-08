@@ -194,6 +194,17 @@ jobs:
           POSTGRES_PASSWORD: telcoscope
         run: python -m telcoscope.rca.run
 
+      - name: Narrate (mock mode — never calls the API)
+        env:
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: 5432
+          POSTGRES_DB: telcoscope_test
+          POSTGRES_USER: telcoscope
+          POSTGRES_PASSWORD: telcoscope
+          NARRATE_MODE: mock
+          ANTHROPIC_API_KEY: ""
+        run: python -m telcoscope.narrate.run
+
       - name: dbt build (RCA evaluation mart — needs hypotheses)
         working-directory: dbt
         run: |
@@ -212,4 +223,4 @@ jobs:
           POSTGRES_USER: telcoscope
           POSTGRES_PASSWORD: telcoscope
           REQUIRE_DB_TESTS: "1"
-        run: pytest tests/rca tests/detect tests/incidents -v --no-cov
+        run: pytest tests/rca tests/detect tests/incidents tests/narrate -v --no-cov

@@ -166,7 +166,8 @@ The design is optimised for these outcomes, in order:
 │     weakest-link confidence (rule.confidence × min strength)   │
 │   - Persistence (rca/persistence.py) — DELETE+INSERT per       │
 │     incident; set of hypotheses always reflects latest run     │
-│   - LLM narrator (Wk 5 Day 4) — renders hypotheses as prose    │
+│   - LLM narrator (narrate/, Wk 5 Day 3) — top-N hypotheses →   │
+│     one paragraph in incidents.narrative; mock by default      │
 │                                                                │
 │   Outputs: analytics.rca_hypotheses (one row per (incident_id, │
 │   hypothesis_rank), top N=5 by confidence, evidence as JSONB   │
@@ -614,8 +615,8 @@ Orchestration runs through `python -m telcoscope.rca.run`
 `RCA_MAX_INCIDENTS`, `RCA_RULES_PATH`).
 
 **Doesn't own.** Detecting anomalies. Grouping anomalies into
-incidents. Narrating hypotheses to a human (that's the Week 5
-Day 4 LLM narrator).
+incidents. Narrating hypotheses to a human (that's the narrator,
+`narrate/`).
 
 **Extension shape.** New RCA patterns are YAML entries in
 `rca/rules.yaml` — reviewable in git by anyone, including a
@@ -625,9 +626,32 @@ in `rca/triggers/`.
 
 ### Narration (`src/telcoscope/narrate/`)
 
-**Owns.** Turning structured incident records and their ranked
-hypotheses into human-readable prose via an LLM. Cost management,
-mock mode for CI, prompt templates.
+**Owns.** Turning each incident and its ranked hypotheses into one
+paragraph for an on-call engineer, read on a phone at 3 a.m.: what
+happened, where, the likely cause, the suggested action, the evidence
+cited, and low confidence said plainly. Cost management, mock mode,
+the system prompt.
+
+- **Narrator** (`narrate/llm.py`) — `narrate(incident)` takes the
+  incident row and its top-N `rca_hypotheses` rows together (one
+  narrative per incident, not per hypothesis). Two modes: `mock`, a
+  deterministic template drawn from the same fields (rule snapshot,
+  trigger evidence, confidence), and `live`, Claude Haiku
+  (`settings.anthropic_model`) at temperature 0, retrying with
+  backoff on 429, 529 and 5xx. Live mode raises without
+  `ANTHROPIC_API_KEY` rather than storing mock text.
+- **Orchestrator** (`narrate/run.py`, `make narrate`) — reads
+  `analytics.incidents` where `narrative IS NULL` and their
+  hypotheses by `hypothesis_rank`, writes `incidents.narrative`,
+  committing each as it goes. Env vars: `NARRATE_MODE` (`mock`
+  default; only `live` here calls the API, whatever `.env` says),
+  `NARRATE_TOP_N` (5), `NARRATE_MAX_INCIDENTS` (0 = unlimited),
+  `NARRATE_FORCE_REFRESH` (1 rewrites every narrative).
+
+Mock is the default everywhere, pipeline, tests and CI, so nothing
+is charged by accident. Narratives are not invalidated when `make rca`
+or `make incidents` changes an incident; rerun with
+`NARRATE_FORCE_REFRESH=1`, which also replaces mock text with live.
 
 **Doesn't own.** Determining what's an incident. Deciding when
 to fire an alert. Generating the hypotheses themselves — that's
@@ -715,7 +739,9 @@ Derived tables produced by detection, grouping, and RCA.
 - `incidents` — one row per contiguous detection event per cell,
   keyed on `(cell_id, ts_start)` with a UUID `incident_id` PK and
   a UNIQUE index on the composite key. Populated by
-  `incidents/run.py`. Tracks `notified_at` for the webhook pass.
+  `incidents/run.py`. Tracks `notified_at` for the webhook pass,
+  and holds `narrative` (nullable `TEXT`), the on-call summary
+  written by `narrate/run.py` from the incident's top-N hypotheses.
 - `synth_truth` — ground-truth labels for injected anomalies and
   causal scenarios (`synth/scenarios.py`). Populated by the synthetic
   generator at seed time.
@@ -855,7 +881,9 @@ Ordered by cost/value ratio, most attractive first.
   - Day 2 ✓ (in review) — DEC-006 RCA engine end-to-end
     (migration, schema, 4 trigger resolvers, engine, persistence,
     `make rca`)
-  - Day 3 — LLM narrator against `rca_hypotheses`
+  - Day 3 ✓ — LLM narrator against `rca_hypotheses`: one
+    paragraph per incident in `incidents.narrative`, mock by
+    default, `make narrate`
   - Day 4 — Streamlit incident inspector
   - Day 5 — FastAPI service
 - **Week 6** — pytest coverage, CI green, README case study
@@ -934,7 +962,8 @@ this:
 > YAML rule library producing ranked RCA hypotheses, and
 > notifies via webhook — all with honest precision/recall
 > numbers from a synthetic-with-ground-truth data generator.
-> An LLM narrator and Streamlit inspector follow in Week 5.
+> An LLM narrator writes each incident up for the on-call
+> engineer; a Streamlit inspector follows in Week 5.
 > It's small enough to run on a laptop with one command,
 > production-shaped enough to demonstrate current best
 > practice. I built it to bridge 25 years of RAN experience

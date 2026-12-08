@@ -10,15 +10,36 @@
 
 | Field | Value |
 |---|---|
-| **Version** | v0.5 |
-| **Last updated** | 2026-12-02 |
-| **Current week** | 5 — Day 2 complete (DEC-006 RCA engine shipped end-to-end on `wk5/day2-rca-engine`, 28 hypotheses firing across 4 rules on real data) |
+| **Version** | v0.7 |
+| **Last updated** | 2026-12-08 |
+| **Current week** | 5 — Day 3 complete (LLM narrator shipped on `wk5/day3-narrator`: `make narrate` writes one paragraph per incident to `analytics.incidents.narrative` from its top-N RCA hypotheses, mock by default; 625 of 625 dev incidents narrated) |
 
 ---
 
 ## 1. Open items
 
-_No open items._
+### BKL-019 — Tune low-confidence flag threshold in narrator
+
+**Opened:** 2026-12-08 (surfaced during Week 5 Day 3 agent run)
+**Priority:** Low — v1 default is defensible; tuning needs operator input
+**Area:** `src/telcoscope/narrate/llm.py` mock template + live SYSTEM_PROMPT guidance
+
+**Context.** The narrator currently flags any hypothesis below 50%
+confidence as low-confidence. In practice, average hypothesis
+confidence runs lower than expected (as the top hypothesis on dev,
+seed 42: rca_003 averages 0.31 and rca_004 0.49, with 53 of 60 and
+15 of 30 flagged), so correctly-ranked top hypotheses get the
+uncertainty flag. An operator reading "likely cause X, but confidence is low"
+every time degrades the signal value of the flag.
+
+**Actions when picked up:**
+- Gather distribution of top-hypothesis confidences across the
+  current 625 incidents.
+- Pick threshold at the 25th or 33rd percentile rather than a
+  fixed 50%, OR move to a three-tier signal ("confident" / "likely"
+  / "uncertain") rather than a binary flag.
+- Pair with real operator triage feedback if available — ultimately
+  a UX decision, not an engineering one.
 
 ---
 

@@ -19,7 +19,7 @@ make up                               # bring up stack
 | Webhook-tester (NAS) | `http://192.168.68.5:<port>/<uuid>` | Set `INCIDENT_WEBHOOK_URL` to the UUID path before `make incidents` |
 | GitHub Actions | https://github.com/Tsunamimor/telcoscope/actions | Fires on push/PR to `master` or `main` |
 
-**Coming soon:** Streamlit (Wk 5, `:8501`) · FastAPI (Wk 5, `:8000`, `/docs`) · LLM narrator (Wk 5, needs `ANTHROPIC_API_KEY`) · AWS deploy (Wk 7 stretch).
+**Coming soon:** Streamlit (Wk 5, `:8501`) · FastAPI (Wk 5, `:8000`, `/docs`) · AWS deploy (Wk 7 stretch).
 
 ## Full pipeline — one session
 
@@ -30,12 +30,13 @@ make dbt                    # deps + run + test (stg → int → marts)
 make detect                 # statistical + isolation_forest → analytics.anomalies
 make incidents              # group anomalies → analytics.incidents + webhook notify
 make rca                    # evaluate rules against incidents → analytics.rca_hypotheses
+make narrate                # top-N hypotheses → analytics.incidents.narrative (mock, no API calls)
 cd dbt && dbt build --select mart_detector_evaluation mart_rca_evaluation && cd ..   # score the results
 ```
 
 Reseeding replaces the raw data, dims and `synth_truth` only. Truncate `analytics.anomalies`, `analytics.incidents` and `analytics.rca_hypotheses` as well, or old results stay alongside the new data.
 
-Each step is idempotent on its own — re-running `make incidents` or `make rca` with no upstream changes produces the same DB state.
+Each step is idempotent on its own — re-running `make incidents` or `make rca` with no upstream changes produces the same DB state. A second `make narrate` does nothing; after `make rca` changes hypotheses, refresh with `NARRATE_FORCE_REFRESH=1 make narrate`.
 
 ## Postgres via psql
 
@@ -89,6 +90,21 @@ docker exec telcoscope-postgres psql -U telcoscope -d telcoscope -c "
   ORDER BY fires DESC;"
 ```
 
+**Read incident narratives** (newest first, with the top hypothesis):
+
+```bash
+docker exec telcoscope-postgres psql -U telcoscope -d telcoscope -c "
+  SELECT i.ts_start, i.cell_id, i.severity, h.rule_id, h.confidence, i.narrative
+  FROM analytics.incidents i
+  LEFT JOIN analytics.rca_hypotheses h
+    ON h.incident_id = i.incident_id AND h.hypothesis_rank = 1
+  WHERE i.narrative IS NOT NULL
+  ORDER BY i.ts_start DESC
+  LIMIT 5;"
+```
+
+Count what's left to narrate: `SELECT COUNT(*) FILTER (WHERE narrative IS NULL) AS pending, COUNT(*) FILTER (WHERE narrative LIKE '[MOCK]%') AS mock FROM analytics.incidents;`
+
 **Reset the notified_at trail** (safe — doesn't delete incidents, just clears the "has been sent" mark):
 
 ```bash
@@ -111,13 +127,19 @@ cd ..
 
 ## Make targets
 
-`make up`/`down`/`destroy` (destroy wipes volume) · `seed` (load 30d data) · `dbt` (deps + run + test) · `detect` (run all detectors) · `incidents` (group + notify) · `rca` (evaluate rules → rca_hypotheses) · `lint`/`format`/`test`
+`make up`/`down`/`destroy` (destroy wipes volume) · `seed` (load 30d data) · `dbt` (deps + run + test) · `detect` (run all detectors) · `incidents` (group + notify) · `rca` (evaluate rules → rca_hypotheses) · `narrate` (hypotheses → incidents.narrative) · `lint`/`format`/`test`
 
 **RCA env vars** (defaults OK for a full run):
 - `RCA_TOP_N` — hypotheses to keep per incident (default `5`)
 - `RCA_INCIDENT_SEVERITY_FILTER` — comma-separated (default `minor,major,critical`, skips `info`)
 - `RCA_MAX_INCIDENTS` — cap for a staged run (default `0` = unlimited, useful: `RCA_MAX_INCIDENTS=10 make rca`)
 - `RCA_RULES_PATH` — override the shipped `rca/rules.yaml` for a custom library
+
+**Narrator env vars** (defaults: mock mode, every un-narrated incident):
+- `NARRATE_MODE` — `mock` (default, no API calls) or `live` (Anthropic API, needs `ANTHROPIC_API_KEY`, billed). `NARRATOR_MODE` in `.env` does not switch `make narrate` to live
+- `NARRATE_TOP_N` — hypotheses per incident given to the narrator (default `5`)
+- `NARRATE_MAX_INCIDENTS` — cap, newest first (default `0` = unlimited; try `NARRATE_MODE=live NARRATE_MAX_INCIDENTS=3 make narrate` before a full live run)
+- `NARRATE_FORCE_REFRESH` — `1` rewrites every narrative, e.g. after `make rca` or to replace mock text with live (default `0`)
 
 **Incident webhook env vars** (set once per session):
 - `INCIDENT_WEBHOOK_URL` — the exact UUID path on webhook-tester / your endpoint
@@ -187,7 +209,7 @@ CI runs all three on every PR. If a pre-commit or local lint pass reformats file
 
 ```bash
 docker exec telcoscope-postgres psql -U telcoscope -d telcoscope -c "CREATE EXTENSION IF NOT EXISTS timescaledb CASCADE; CREATE EXTENSION IF NOT EXISTS pg_stat_statements; CREATE SCHEMA IF NOT EXISTS raw; CREATE SCHEMA IF NOT EXISTS dims; CREATE SCHEMA IF NOT EXISTS marts; CREATE SCHEMA IF NOT EXISTS analytics;"
-alembic upgrade head && make seed && make dbt && make detect && make incidents && make rca
+alembic upgrade head && make seed && make dbt && make detect && make incidents && make rca && make narrate
 ```
 
 ## Clean-room test — prove the quickstart still holds
@@ -201,14 +223,14 @@ cp .env.example .env
 conda env create -f environment.yml && conda activate telcoscope
 make up && sleep 30
 docker exec telcoscope-postgres psql -U telcoscope -d telcoscope -c "CREATE EXTENSION IF NOT EXISTS timescaledb CASCADE; CREATE SCHEMA IF NOT EXISTS raw; CREATE SCHEMA IF NOT EXISTS dims; CREATE SCHEMA IF NOT EXISTS marts; CREATE SCHEMA IF NOT EXISTS analytics;"
-alembic upgrade head && make seed && make dbt && make detect && make incidents && make rca
+alembic upgrade head && make seed && make dbt && make detect && make incidents && make rca && make narrate
 ```
 
-Target: under 7 minutes from `git clone` to green `make rca`. Then check Grafana at http://localhost:3000.
+Target: under 7 minutes from `git clone` to green `make narrate`. Then check Grafana at http://localhost:3000.
 
 **Cleanup after test:**
 ```bash
 cd /tmp && docker compose -f verify/infra/docker/docker-compose.yml down -v && rm -rf verify && conda env remove -n telcoscope
 ```
 
-*Update this block as new weeks add steps (Wk 5 Day 3 will add `export ANTHROPIC_API_KEY=...` before `make narrate`).*
+*Update this block as new weeks add steps. `make narrate` runs in mock mode here; the clean-room test needs no `ANTHROPIC_API_KEY`.*
