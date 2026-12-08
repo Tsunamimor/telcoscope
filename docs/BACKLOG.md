@@ -76,6 +76,60 @@ upstream changes. Fine for a one-operator laptop; not scalable.
   fingerprint of the narrator's inputs stored beside the narrative
   avoids that.
 
+### BKL-021 — Add local-inference narrator mode
+
+**Opened:** 2026-12-08 (raised post Week 5 Day 3 PR #26)
+**Priority:** Medium — architecturally aligned with project goals, meaningful portfolio signal
+**Area:** `src/telcoscope/narrate/llm.py`, `src/telcoscope/narrate/run.py`, `src/telcoscope/config.py`
+
+**Context.** The narrator today has two modes: `mock` (template,
+deterministic, zero cost) and `live` (Anthropic API via Haiku). Live
+mode requires an external API call per incident — fine for a demo
+but incompatible with how real mobile operators deploy OSS tooling
+(data residency, regulatory, latency). Operators ship on-prem; our
+narrator should be able to as well.
+
+Add a third mode `NARRATE_MODE=local` that runs a small open-source
+LLM via Ollama (easiest OpenAI-compatible endpoint). Running it
+directly via transformers was considered and set aside: it would
+pull in torch, far heavier than calling a running Ollama. Keep the
+same `narrate(incident: dict) -> str` contract, so run.py's
+narration loop doesn't change; only its mode check does.
+
+**Actions when picked up:**
+- Call Ollama's HTTP API with `httpx`, already installed (no new
+  dependency). The `ollama` client package (published as `ollama`,
+  not `ollama-python`) would also do, as an optional dependency.
+- Accept `local` in `run.py`'s `NARRATE_MODE` check (it rejects
+  anything but `mock` and `live`) and in `settings.narrator_mode`'s
+  `Literal`.
+- New `_narrate_local(incident)` branch in llm.py that routes to an
+  Ollama endpoint (env var: `OLLAMA_URL`, default
+  `http://localhost:11434`; `OLLAMA_MODEL`, default
+  `llama3.2:3b` or `phi3:mini`).
+- Pin the same SYSTEM_PROMPT and temperature=0, passed in Ollama's
+  `options` with a fixed `seed` so output repeats.
+- Retries: the live retries catch Anthropic SDK errors, which an
+  Ollama call never raises. Back off on timeouts and 5xx the same
+  way, and fail fast with a clear message on connection refused
+  (Ollama not running) or an unknown model.
+- Cheatsheet: document `make narrate` with `NARRATE_MODE=local`
+  requiring a running Ollama; add the one-line Ollama install.
+- Update ARCHITECTURE.md §6 Narration + §5 architectural pillars
+  (consider adding a sub-pillar "operator-ready deployment: all
+  inference can run on-prem").
+- Tests: existing tests stay as they are, since mock mode already
+  covers the integration surface. Local mode gets unit tests with
+  a fake HTTP client (request shape, retries, Ollama not running);
+  no test needs a running Ollama.
+
+**Rationale for portfolio signal.** A rules-first RCA (DEC-006)
+plus a narrator that doesn't require phoning home to a cloud API
+is a more coherent story for a telecom operator audience than
+"local except for the narrator step". Also lets the elevator
+pitch upgrade from "small enough to run on a laptop" to "runs
+entirely on a laptop with no external services".
+
 ---
 
 ## 2. Recently closed
