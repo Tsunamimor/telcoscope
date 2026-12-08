@@ -10,9 +10,9 @@
 
 | Field | Value |
 |---|---|
-| **Version** | v0.5 |
-| **Last updated** | 2026-12-02 |
-| **Current week** | 5 — Day 2 complete (DEC-006 RCA engine shipped end-to-end on `wk5/day2-rca-engine`, 28 hypotheses firing across 4 rules on real data) |
+| **Version** | v0.7 |
+| **Last updated** | 2026-12-08 |
+| **Current week** | 5 — Day 3 complete (LLM narrator shipped on `wk5/day3-narrator`: `make narrate` writes one paragraph per incident to `analytics.incidents.narrative` from its top-N RCA hypotheses, mock by default; 625 of 625 dev incidents narrated) |
 
 ---
 
