@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+import numpy as np
 import polars as pl
 from loguru import logger
 from sklearn.ensemble import IsolationForest
@@ -25,8 +26,25 @@ _FEATURE_COLS = [
 ]
 
 
+def dominant_kpis(rows: pl.DataFrame, reference: pl.DataFrame) -> pl.Series:
+    """Name, per row, the KPI furthest from its median in standard deviations.
+
+    The forest scores a whole row, so this is a guess at which KPI it
+    reacted to. Scaling puts kbps and % KPIs on one footing: unscaled,
+    throughput won every row (BKL-023). Standard deviation rather than
+    MAD: cell_availability_pct sits at 100 so its MAD is 0, and mixing
+    scales let erab_setup_sr outrank availability on site outages. A KPI
+    with no spread in ``reference`` is never named.
+    """
+    centre = np.array(reference.select(_FEATURE_COLS).median().row(0), dtype=float)
+    spread = np.array(reference.select(_FEATURE_COLS).std().row(0), dtype=float)
+    spread = np.where(np.nan_to_num(spread) > 0, spread, np.inf)
+    distance = np.abs(rows.select(_FEATURE_COLS).to_numpy().astype(float) - centre) / spread
+    return pl.Series("kpi_name", np.array(_FEATURE_COLS)[distance.argmax(axis=1)], dtype=pl.Utf8)
+
+
 class IsolationForestDetector(Detector):
-    """Isolation Forest applied to the KPI marts, one model per cell type."""
+    """Isolation Forest applied to the KPI marts, one model for all cells."""
 
     method_name = "isolation_forest"
 
@@ -94,26 +112,8 @@ class IsolationForestDetector(Detector):
             pl.Series("_score", raw_scores[anomalous_mask]),
         )
 
-        # For multivariate detectors, kpi_name records which KPI most
-        # contributed. Cheap heuristic: the KPI most abnormal (largest
-        # |value - column median|) at that row.
-        column_medians = clean.select(_FEATURE_COLS).median().row(0)
-
-        def dominant_kpi(row: dict) -> str:
-            distances = {}
-            for i, col in enumerate(_FEATURE_COLS):
-                val = row.get(col)
-                med = column_medians[i]
-                if val is None or med is None:
-                    distances[col] = 0.0
-                else:
-                    distances[col] = abs(float(val) - float(med))
-            return max(distances, key=lambda k: distances[k])
-
         detections = anomalous.with_columns(
-            pl.struct(_FEATURE_COLS)
-            .map_elements(dominant_kpi, return_dtype=pl.Utf8)
-            .alias("kpi_name"),
+            dominant_kpis(anomalous, clean),
             pl.col("_score").alias("score"),
             pl.col("_score")
             .map_elements(

@@ -16,7 +16,7 @@ _SEVERITY_RANK = {"info": 0, "minor": 1, "major": 2, "critical": 3}
 _RANK_TO_SEVERITY = {v: k for k, v in _SEVERITY_RANK.items()}
 
 # Detectors that score a whole row of KPIs and only guess which one
-# contributed most (isolation.py: largest |value - median|, unscaled).
+# contributed most (isolation.py: dominant_kpis).
 _MULTIVARIATE_METHODS = frozenset({"isolation_forest"})
 
 
