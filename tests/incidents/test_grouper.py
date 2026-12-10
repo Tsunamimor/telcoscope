@@ -133,7 +133,8 @@ def test_dominant_kpi_tie_does_not_depend_on_input_order():
 
 # ---------------------------------------------------------------------
 # dominant_kpi tie-break (BKL-022): single-KPI detections, then count,
-# then severity, then |score|, then name
+# then severity, then |score|, then name. tied_kpis: same single-KPI
+# count as the dominant KPI (BKL-023)
 # ---------------------------------------------------------------------
 
 
@@ -193,6 +194,19 @@ def test_single_kpi_detections_beat_the_isolation_forest_guess():
         _anom(offset_hours=1, kpi="rrc_conn_setup_sr", severity="minor", score=-20.1),
         _anom(offset_hours=1, kpi="erab_setup_sr", severity="major", score=-114.3),
         _iforest(offset_hours=1, severity="critical"),
+    ]
+    [inc] = group_anomalies(anoms)
+    assert inc.dominant_kpi == "erab_setup_sr"
+    assert inc.tied_kpis == ("erab_setup_sr", "rrc_conn_setup_sr")
+
+
+def test_isolation_forest_picks_the_dominant_kpi_but_keeps_the_tie():
+    """A transport fault: statistical flags rrc and erab once each, and the
+    Isolation Forest names erab. Both stay tied for the narrative."""
+    anoms = [
+        _anom(offset_hours=0, kpi="rrc_conn_setup_sr"),
+        _anom(offset_hours=0, kpi="erab_setup_sr"),
+        _iforest(offset_hours=0, kpi="erab_setup_sr"),
     ]
     [inc] = group_anomalies(anoms)
     assert inc.dominant_kpi == "erab_setup_sr"
