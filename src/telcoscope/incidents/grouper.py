@@ -16,7 +16,7 @@ _SEVERITY_RANK = {"info": 0, "minor": 1, "major": 2, "critical": 3}
 _RANK_TO_SEVERITY = {v: k for k, v in _SEVERITY_RANK.items()}
 
 # Detectors that score a whole row of KPIs and only guess which one
-# contributed most (isolation.py: largest |value - median|, unscaled).
+# contributed most (isolation.py: dominant_kpis).
 _MULTIVARIATE_METHODS = frozenset({"isolation_forest"})
 
 
@@ -105,14 +105,28 @@ def _rank_kpis(strength: dict[str, _Strength]) -> list[str]:
     return sorted(strength, key=lambda k: (*(-x for x in strength[k]), k))
 
 
+def _tied_kpis(strength: dict[str, _Strength], ranked: list[str]) -> tuple[str, ...]:
+    """The KPIs with as many single-KPI detections as the dominant one.
+
+    A multivariate detector's vote can pick the dominant KPI but does not
+    break the tie, so KPIs the single-KPI detectors flagged equally are
+    all named (BKL-023). Only when no single-KPI detector names a KPI do
+    the multivariate detections' counts decide.
+    """
+    if not ranked:
+        return ()
+    width = 1 if strength[ranked[0]][0] else 2
+    top = strength[ranked[0]][:width]
+    return tuple(k for k in ranked if strength[k][:width] == top)
+
+
 def _group_to_incident(group: list[dict]) -> Incident:
     max_rank = max(_SEVERITY_RANK.get(a["severity"], 0) for a in group)
     methods = tuple(sorted({a["method"] for a in group}))
     strength = _kpi_strength(group)
     ranked = _rank_kpis(strength)
     dominant_kpi = ranked[0] if ranked else None
-    # Tied: as many single-KPI and total detections as the dominant KPI.
-    tied_kpis = tuple(k for k in ranked if strength[k][:2] == strength[ranked[0]][:2])
+    tied_kpis = _tied_kpis(strength, ranked)
 
     return Incident(
         cell_id=group[0]["cell_id"],

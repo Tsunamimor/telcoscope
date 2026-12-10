@@ -68,10 +68,18 @@ grouping at the SQL layer in `run.py`. Info-level flags are preserved in
 with the most single-KPI detections, then the most detections, then the
 highest severity, the largest |score| and finally the name. Ties were
 broken by name alone, so throughput won 220 of 625 dev incidents. The
-Isolation Forest's KPI is its guess at the largest contributor and is
-nearly always throughput (BKL-023), so it decides only when no other
-detector names a KPI. The grouper's `Incident.tied_kpis` lists the KPIs
-tied on detection counts; it is not persisted.
+Isolation Forest's KPI is its guess at the largest contributor, so it
+counts after the single-KPI detections. The grouper's
+`Incident.tied_kpis` lists the KPIs tied on detection counts; it is not
+persisted.
+
+**Tied KPIs (BKL-023 amendment).** Once the Isolation Forest named real
+KPIs rather than throughput, its one vote split ties between KPIs the
+statistical detector flagged equally: on dev, multi-KPI narrative
+headlines fell from 182 to 23. `tied_kpis` now lists the KPIs with as
+many single-KPI detections as `dominant_kpi`; the forest's vote still
+picks which comes first. Only when no single-KPI detector names a KPI do
+the total counts decide.
 
 Detailed schema and column list in HLD §7.
 
