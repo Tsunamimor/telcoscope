@@ -11,7 +11,7 @@
 | Field | Value |
 |---|---|
 | **Version** | v0.7 |
-| **Last updated** | 2026-12-08 |
+| **Last updated** | 2026-12-10 |
 | **Current week** | 5 — Day 3 complete (LLM narrator shipped on `wk5/day3-narrator`: `make narrate` writes one paragraph per incident to `analytics.incidents.narrative` from its top-N RCA hypotheses, mock by default; 625 of 625 dev incidents narrated) |
 
 ---
@@ -129,49 +129,6 @@ is a more coherent story for a telecom operator audience than
 "local except for the narrator step". Also lets the elevator
 pitch upgrade from "small enough to run on a laptop" to "runs
 entirely on a laptop with no external services".
-
-### BKL-023 — Fix Isolation Forest KPI attribution (`kpi_name`)
-
-**Opened:** 2026-12-08 (surfaced while implementing BKL-022, PR #31)
-**Priority:** Medium — correctness bug in detector output, but once BKL-022 (PR #31) lands it no longer sets the narratives' headline KPI
-**Area:** `src/telcoscope/detect/isolation.py`, `src/telcoscope/incidents/grouper.py`
-
-**Context.** The Isolation Forest scores a whole row of KPIs, then
-labels each detection with the KPI that "most contributed": the one
-with the largest `|value - column median|` (`dominant_kpi()` in
-`isolation.py`). The distance is unscaled, so throughput (median about
-48,400 kbps, IQR about 12,400) always beats the % KPIs (median about
-99). On dev (seed 42), 1,439 of 1,440 IF detections are labelled
-`dl_user_throughput_kbps`. Of the 616 non-info IF detections inside
-an injected fault window, 1 names the injected KPI; the statistical
-detector gets 810 of 1,391.
-
-This is what made rca_001 incidents read as throughput problems:
-critical IF "throughput" detections tied with real `rrc_conn_setup_sr`
-/ `erab_setup_sr` ones. BKL-022 works around it: the grouper ranks
-single-KPI detections ahead of IF's guess (`_MULTIVARIATE_METHODS`),
-and the RCA filter still counts IF's KPI as detected. So narratives
-say "also detected dl_user_throughput_kbps" on transport faults, and
-`mart_detector_evaluation` per-KPI views inherit the wrong label.
-
-**Actions when picked up:**
-- Scale each KPI's distance before taking the max: robust z-score
-  (`|value - median| / MAD`, or IQR), with medians and spreads per
-  cell type, matching the per-cell-type models. Guard zero spread.
-- Consider the model's own attribution instead (e.g. per-feature
-  path-length contribution or SHAP). Heavier; only if scaling isn't
-  good enough.
-- Test: a row where only `rrc_conn_setup_sr` moves (a few % points)
-  while throughput is at its median is labelled `rrc_conn_setup_sr`.
-- Measure attribution against `analytics.synth_truth.kpi_affected`
-  before and after. Note that synth uses the logical name
-  `dl_user_throughput` (`synth/anomalies.py`, `generator.py`,
-  `scenarios.py`), not the mart column `dl_user_throughput_kbps`, so
-  map it (or rename it in synth) before comparing.
-- Re-run `make detect && make incidents && make rca &&
-  NARRATE_FORCE_REFRESH=1 make narrate`. Then decide whether the
-  grouper still needs to demote IF (`_MULTIVARIATE_METHODS`) or can
-  treat it like the other detectors.
 
 ---
 
@@ -436,6 +393,25 @@ lists follow the proposed audit. A test checks every rule KPI against
 first, 0 chance matches in 331 unrelated incidents. Other seeds were not
 run. `incidents/run.py` does not select `score`, so that tie-break is
 inert in `make incidents`.
+
+### CLS-023 — Isolation Forest KPI attribution scaled (was BKL-023)
+
+Closed 2026-12-10 (Week 6, PR #35). The Isolation Forest named the KPI
+furthest from its median in raw units, so throughput (kbps) labelled 1,439
+of 1,440 detections. `dominant_kpis` in `isolation.py` now divides by each
+KPI's standard deviation; a KPI with no spread is never named. MAD, as
+proposed, is 0 for `cell_availability_pct`, and falling back to std for
+that column alone labelled 0 of 66 site-outage rows availability (std
+throughout: 54). On dev (seed 42) 615 of the 616 non-info IF detections in
+fault windows name a KPI the fault moved (was 1; 339 name the exact
+`kpi_affected`). Its vote then split ties the statistical detector left
+level, so `tied_kpis` now compares single-KPI counts only (DEC-004
+amendment); multi-KPI headlines stay at 182, and narratives saying "also
+detected dl_user_throughput_kbps" fall from 159 to 2. One more `rca_005`
+hypothesis fires, on a real handover fault (3, all on handover
+injections); `mart_rca_evaluation` is unchanged. The grouper still ranks
+IF after single-KPI detectors: dropping that changed 4 of 625 labels and
+no accuracy, so it stays. Other seeds were not run.
 
 ---
 
