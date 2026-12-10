@@ -42,15 +42,24 @@ Your output must be:
 - No bullets, no headers, no greetings, no "I" or "we".
 - Cite specific evidence (alarm types, parameter changes, neighbour cells) \
 when present.
-- If confidence in the root cause is low, say so explicitly.
+- Each hypothesis has a confidence_tier. State a "confident" cause plainly, call a "likely" one likely, and say explicitly that an "uncertain" one is uncertain.
 """
 
 Mode = Literal["mock", "live"]
+Tier = Literal["confident", "likely", "uncertain"]
 
-# Below this, the narrative says the cause is uncertain. Rule confidences
-# start at 0.70-0.90 and are scaled by the weakest trigger's strength, so a
-# hypothesis under 0.5 rests on at least one weak trigger.
-LOW_CONFIDENCE = 0.5
+# Confidence tiers (BKL-019). Rule confidences start at 0.60-0.90 and are
+# scaled by the weakest trigger's strength. On dev (seed 42) 275 of 277 top
+# hypotheses name the right rule, yet 131 fell under the old single 0.5
+# flag; these bands flag 66 as uncertain, call 100 likely and 111 confident.
+UNCERTAIN_BELOW = 0.30
+CONFIDENT_FROM = 0.60
+
+_CAUSE_LEAD: dict[Tier, str] = {
+    "confident": "Most likely cause",
+    "likely": "Likely cause",
+    "uncertain": "Possible cause",
+}
 
 # Live mode: attempts on 429, 5xx (529 overloaded included) and connection
 # errors before the error is raised.
@@ -132,7 +141,8 @@ def _mock_narrate(incident: dict[str, Any]) -> str:
     cause = top.get("likely_cause") or snapshot.get("likely_cause") or "an unnamed cause"
     confidence = _as_float(top.get("confidence"))
     rule = f"{top['rule_id']}, " if top.get("rule_id") else ""
-    sentences.append(f"Most likely cause: {cause} ({rule}confidence {confidence:.0%}).")
+    tier = confidence_tier(confidence)
+    sentences.append(f"{_CAUSE_LEAD[tier]}: {cause} ({rule}confidence {confidence:.0%}).")
 
     cited = _evidence_phrases(top.get("evidence"))
     if cited:
@@ -146,7 +156,7 @@ def _mock_narrate(incident: dict[str, Any]) -> str:
     )
     sentences.append(f"Suggested action: {action.rstrip('.')}.")
 
-    if confidence < LOW_CONFIDENCE:
+    if tier == "uncertain":
         sentences.append("Low confidence: treat this cause as a lead, not a diagnosis.")
 
     others = [
@@ -155,6 +165,26 @@ def _mock_narrate(incident: dict[str, Any]) -> str:
     if others:
         sentences.append("Other candidates: " + ", ".join(others) + ".")
     return " ".join(sentences)
+
+
+def confidence_tier(confidence: float) -> Tier:
+    """How firmly a narrative states a hypothesis of this confidence."""
+    if confidence < UNCERTAIN_BELOW:
+        return "uncertain"
+    if confidence < CONFIDENT_FROM:
+        return "likely"
+    return "confident"
+
+
+def _with_tiers(incident: dict[str, Any]) -> dict[str, Any]:
+    """The incident with each dict hypothesis given its ``confidence_tier``."""
+    hypotheses = [
+        {**h, "confidence_tier": confidence_tier(_as_float(h.get("confidence")))}
+        if isinstance(h, dict)
+        else h
+        for h in incident.get("hypotheses") or []
+    ]
+    return {**incident, "hypotheses": hypotheses} if hypotheses else incident
 
 
 def _incident_kpis(
@@ -265,7 +295,7 @@ def _live_narrate(incident: dict[str, Any], *, sleep: Callable[[float], None] = 
     import anthropic
 
     client = _client(settings.anthropic_api_key)
-    user_content = _format_incident_for_prompt(incident)
+    user_content = _format_incident_for_prompt(_with_tiers(incident))
 
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:

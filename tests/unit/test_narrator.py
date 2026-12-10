@@ -233,10 +233,26 @@ def test_mock_names_only_dominant_kpi_without_a_tie(db_incident: dict) -> None:
     assert "also detected" not in out
 
 
-def test_mock_flags_low_confidence(db_incident: dict) -> None:
-    assert "Low confidence" not in narrate(db_incident)
-    db_incident["hypotheses"][0]["confidence"] = 0.25
-    assert "Low confidence: treat this cause as a lead" in narrate(db_incident)
+@pytest.mark.parametrize(
+    ("confidence", "tier", "lead", "flagged"),
+    [
+        (0.9, "confident", "Most likely cause:", False),
+        (0.6, "confident", "Most likely cause:", False),
+        (0.59, "likely", "Likely cause:", False),
+        (0.3, "likely", "Likely cause:", False),
+        (0.29, "uncertain", "Possible cause:", True),
+        (None, "uncertain", "Possible cause:", True),
+    ],
+)
+def test_mock_states_the_cause_by_confidence_tier(
+    db_incident: dict, confidence, tier: str, lead: str, flagged: bool
+) -> None:
+    """Only the bottom tier carries the low-confidence flag (BKL-019)."""
+    db_incident["hypotheses"][0]["confidence"] = confidence
+    out = narrate(db_incident)
+    assert llm.confidence_tier(llm._as_float(confidence)) == tier
+    assert f" {lead} " in out
+    assert ("Low confidence: treat this cause as a lead" in out) is flagged
 
 
 @pytest.mark.parametrize(
@@ -371,6 +387,18 @@ def test_live_request(fake_api, db_incident: dict) -> None:
     assert call["system"] == llm.SYSTEM_PROMPT
     prompt = call["messages"][0]["content"]
     assert "ETH_LINK_DOWN" in prompt and "rca_003" in prompt
+
+
+def test_live_prompt_gives_each_hypothesis_a_confidence_tier(fake_api, db_incident: dict) -> None:
+    api = fake_api([_reply("A paragraph.")])
+    original = copy.deepcopy(db_incident)
+    narrate(db_incident, mode="live")
+    prompt = api.calls[0]["messages"][0]["content"]
+    tiers = [llm.confidence_tier(h["confidence"]) for h in db_incident["hypotheses"]]
+    assert prompt.count('"confidence_tier"') == len(tiers) > 1
+    assert all(f'"confidence_tier": "{t}"' in prompt for t in tiers)
+    assert "confidence_tier" in llm.SYSTEM_PROMPT
+    assert db_incident == original  # the caller's dict is left alone
 
 
 def test_live_retries_on_429_then_succeeds(fake_api, db_incident: dict) -> None:
