@@ -18,29 +18,6 @@
 
 ## 1. Open items
 
-### BKL-019 — Tune low-confidence flag threshold in narrator
-
-**Opened:** 2026-12-08 (surfaced during Week 5 Day 3 agent run)
-**Priority:** Low — v1 default is defensible; tuning needs operator input
-**Area:** `src/telcoscope/narrate/llm.py` mock template + live SYSTEM_PROMPT guidance
-
-**Context.** The narrator currently flags any hypothesis below 50%
-confidence as low-confidence. In practice, average hypothesis
-confidence runs lower than expected (as the top hypothesis on dev,
-seed 42: rca_003 averages 0.31 and rca_004 0.49, with 53 of 60 and
-15 of 30 flagged), so correctly-ranked top hypotheses get the
-uncertainty flag. An operator reading "likely cause X, but confidence is low"
-every time degrades the signal value of the flag.
-
-**Actions when picked up:**
-- Gather distribution of top-hypothesis confidences across the
-  current 625 incidents.
-- Pick threshold at the 25th or 33rd percentile rather than a
-  fixed 50%, OR move to a three-tier signal ("confident" / "likely"
-  / "uncertain") rather than a binary flag.
-- Pair with real operator triage feedback if available — ultimately
-  a UX decision, not an engineering one.
-
 ### BKL-020 — Invalidate narratives when upstream data changes
 
 **Opened:** 2026-12-08 (surfaced during Week 5 Day 3 agent run)
@@ -412,6 +389,20 @@ hypothesis fires, on a real handover fault (3, all on handover
 injections); `mart_rca_evaluation` is unchanged. The grouper still ranks
 IF after single-KPI detectors: dropping that changed 4 of 625 labels and
 no accuracy, so it stays. Other seeds were not run.
+
+### CLS-024 — Narrator confidence in three tiers (was BKL-019)
+
+Closed 2026-12-10 (Week 6, PR #37). The narrator flagged every top
+hypothesis under 0.5 as low confidence: 131 of 277 on dev (seed 42),
+though 275 of 277 name the right rule, so the flag nearly always fired
+on a right answer. Hypotheses now read "Most likely cause" from 0.60
+(111), "Likely cause" from 0.30 (100) and "Possible cause" below (66),
+and only that bottom tier carries the flag. The bands are the 25th
+percentile and roughly the median of the top-hypothesis confidences
+(`UNCERTAIN_BELOW`, `CONFIDENT_FROM` in `narrate/llm.py`). Live mode
+gives each hypothesis a `confidence_tier`, and `SYSTEM_PROMPT` says how
+to word each; it was not run against the API. No operator feedback
+yet: the bands are a first cut to retune when there is some.
 
 ---
 
