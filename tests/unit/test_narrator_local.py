@@ -123,8 +123,11 @@ def test_local_request(ollama) -> None:
     system, user = body["messages"]
     assert system == {"role": "system", "content": llm.SYSTEM_PROMPT}
     assert user["role"] == "user"
-    assert user["content"] == llm._format_incident_for_prompt(_INCIDENT)
+    assert user["content"] == llm._format_incident_for_prompt(llm._with_tiers(_INCIDENT))
     assert "rca_001" in user["content"]
+    # SYSTEM_PROMPT words the cause by confidence_tier, so the prompt must carry it
+    assert '"confidence_tier": "confident"' in user["content"]
+    assert "confidence_tier" not in _INCIDENT["hypotheses"][0]
 
 
 def test_settings_local_mode_is_used(monkeypatch, ollama) -> None:

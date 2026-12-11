@@ -383,7 +383,7 @@ def _local_narrate(incident: dict[str, Any], *, sleep: Callable[[float], None] =
         "stream": False,
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": _format_incident_for_prompt(incident)},
+            {"role": "user", "content": _format_incident_for_prompt(_with_tiers(incident))},
         ],
         "options": {"temperature": 0, "seed": LOCAL_SEED, "num_predict": _MAX_OUTPUT_TOKENS},
     }
