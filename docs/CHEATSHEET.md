@@ -36,7 +36,7 @@ cd dbt && dbt build --select mart_detector_evaluation mart_rca_evaluation && cd 
 
 Reseeding replaces the raw data, dims and `synth_truth` only. Truncate `analytics.anomalies`, `analytics.incidents` and `analytics.rca_hypotheses` as well, or old results stay alongside the new data.
 
-Each step is idempotent on its own — re-running `make incidents` or `make rca` with no upstream changes produces the same DB state. A second `make narrate` does nothing; after `make rca` changes hypotheses, refresh with `NARRATE_FORCE_REFRESH=1 make narrate`.
+Each step is idempotent on its own — re-running `make incidents` or `make rca` with no upstream changes produces the same DB state. A second `make narrate` does nothing. When `make incidents` or `make rca` changes what an incident's narrative was written from, that narrative is cleared, and the next `make narrate` rewrites only those.
 
 ## Postgres via psql
 
@@ -141,7 +141,7 @@ cd ..
 - `OLLAMA_MODEL` — model for `local` (default `llama3.2:3b`; `phi3:mini` is another small one)
 - `NARRATE_TOP_N` — hypotheses per incident given to the narrator (default `5`)
 - `NARRATE_MAX_INCIDENTS` — cap, newest first (default `0` = unlimited; try `NARRATE_MODE=live NARRATE_MAX_INCIDENTS=3 make narrate` before a full live run)
-- `NARRATE_FORCE_REFRESH` — `1` rewrites every narrative, e.g. after `make rca` or to replace mock text with live (default `0`)
+- `NARRATE_FORCE_REFRESH` — `1` rewrites every narrative, e.g. to replace mock text with live or after changing `NARRATE_TOP_N` (default `0`)
 
 **Local narrator (no external services):**
 

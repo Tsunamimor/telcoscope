@@ -58,6 +58,9 @@ _DB_TEST_NAMES = frozenset(
         "test_persist_replaces_existing_hypotheses",
         "test_persist_empty_list_clears_existing",
         "test_persist_is_idempotent",
+        "test_persist_unchanged_hypotheses_keep_the_narrative",
+        "test_persist_changed_hypotheses_clear_the_narrative",
+        "test_persist_first_hypotheses_clear_a_no_cause_narrative",
     }
 )
 
@@ -68,5 +71,6 @@ def pytest_collection_modifyitems(config, items):
         return
     skip = pytest.mark.skip(reason=_SKIP_REASON)
     for item in items:
-        if item.name in _DB_TEST_NAMES:
+        # originalname: a parametrized test's name without its [id]
+        if item.originalname in _DB_TEST_NAMES:
             item.add_marker(skip)

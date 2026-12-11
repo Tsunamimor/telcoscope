@@ -6,6 +6,10 @@ upsert replaces in place rather than duplicating.
 
 When the anomalies have changed, some stored incidents are no longer
 produced. See ``plan_changes`` for what happens to them.
+
+An update that changes a field the narrator reads (or the start time)
+clears the incident's narrative, so ``make narrate`` writes it again
+(BKL-020). An update that changes nothing keeps it.
 """
 
 from __future__ import annotations
@@ -28,6 +32,16 @@ VALUES
     (%(cell_id)s, %(ts_start)s, %(ts_end)s, 'open', %(severity)s,
      %(detection_count)s, %(methods)s, %(dominant_kpi)s)
 ON CONFLICT (cell_id, ts_start) DO UPDATE SET
+    -- BKL-020: a narrative written from the old values is stale
+    narrative       = CASE
+        WHEN (incidents.ts_end, incidents.severity, incidents.detection_count,
+              incidents.methods, incidents.dominant_kpi)
+             IS DISTINCT FROM
+             (EXCLUDED.ts_end, EXCLUDED.severity, EXCLUDED.detection_count,
+              EXCLUDED.methods, EXCLUDED.dominant_kpi)
+        THEN NULL
+        ELSE incidents.narrative
+    END,
     ts_end          = EXCLUDED.ts_end,
     severity        = EXCLUDED.severity,
     detection_count = EXCLUDED.detection_count,
@@ -43,7 +57,8 @@ ORDER BY cell_id, ts_start
 FOR UPDATE
 """
 
-_MOVE_SQL = "UPDATE analytics.incidents SET ts_start = %s WHERE incident_id = %s"
+# The narrative gives the start time, so a moved incident loses it
+_MOVE_SQL = "UPDATE analytics.incidents SET ts_start = %s, narrative = NULL WHERE incident_id = %s"
 
 _INHERIT_NOTIFIED_SQL = """
 UPDATE analytics.incidents SET notified_at = %s

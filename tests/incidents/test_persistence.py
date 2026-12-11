@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
@@ -246,3 +247,53 @@ def test_hypothesis_survives_a_move(conn):
         "SELECT count(*) FROM analytics.rca_hypotheses WHERE incident_id = %s", (row[0],)
     ).fetchone()
     assert left == 1
+
+
+# --- narrative invalidation (BKL-020) ----------------------------------------
+
+
+def _narratives(conn):
+    return conn.execute(
+        "SELECT narrative FROM analytics.incidents WHERE cell_id = %s ORDER BY ts_start",
+        (_CELL,),
+    ).fetchall()
+
+
+def _narrated(conn, *incidents):
+    write_incidents(list(incidents))
+    conn.execute(
+        "UPDATE analytics.incidents SET narrative = 'old text' WHERE cell_id = %s", (_CELL,)
+    )
+
+
+def test_unchanged_update_keeps_the_narrative(conn):
+    """Every `make incidents` upserts every incident; the same values are no change."""
+    incident = _new(1, 4)
+    _narrated(conn, incident)
+    write_incidents([incident], _SCOPE)
+    assert _narratives(conn) == [("old text",)]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"ts_end": _at(5)},
+        {"severity": "major"},
+        {"detection_count": 2},
+        {"methods": ("isolation_forest", "statistical")},
+        {"dominant_kpi": "erab_setup_sr"},
+    ],
+    ids=lambda c: next(iter(c)),
+)
+def test_update_that_changes_what_the_narrator_reads_clears_it(conn, change):
+    incident = _new(1, 4)
+    _narrated(conn, incident)
+    write_incidents([replace(incident, **change)], _SCOPE)
+    assert _narratives(conn) == [(None,)]
+
+
+def test_moved_incident_loses_its_narrative(conn):
+    """The narrative gives the start time, which a move changes."""
+    _narrated(conn, _new(1, 4))
+    write_incidents([_new(2, 3)], _SCOPE)
+    assert _narratives(conn) == [(None,)]

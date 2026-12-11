@@ -681,9 +681,13 @@ the system prompt.
   `NARRATE_FORCE_REFRESH` (1 rewrites every narrative).
 
 Mock is the default everywhere, pipeline, tests and CI, so nothing
-is charged, or slowed by a local model, by accident. Narratives are not invalidated when `make rca`
-or `make incidents` changes an incident; rerun with
-`NARRATE_FORCE_REFRESH=1`, which also replaces mock text with live.
+is charged, or slowed by a local model, by accident. When `make incidents`
+changes a field the narrator reads (severity, start, end, detection
+count, methods, dominant KPI), or `make rca` changes an incident's
+hypotheses, that incident's narrative is cleared, and the next `make
+narrate` writes it again. Re-runs that change nothing keep every
+narrative. `NARRATE_FORCE_REFRESH=1` is for replacing mock text with
+live, or after changing `NARRATE_TOP_N`.
 
 **Doesn't own.** Determining what's an incident. Deciding when
 to fire an alert. Generating the hypotheses themselves — that's
