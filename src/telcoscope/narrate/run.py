@@ -7,10 +7,13 @@ stores it in ``incidents.narrative``.
 
 Options (env vars):
 
-- ``NARRATE_MODE``: ``mock`` (default) or ``live``. Live calls the
-  Anthropic API and needs ``ANTHROPIC_API_KEY``. Only this variable
-  turns it on: ``NARRATOR_MODE`` in ``.env`` does not, so a pipeline
-  run never spends money by accident.
+- ``NARRATE_MODE``: ``mock`` (default), ``live`` or ``local``. Live
+  calls the Anthropic API and needs ``ANTHROPIC_API_KEY``. Local calls
+  an Ollama server (``OLLAMA_URL``, ``OLLAMA_MODEL``), so nothing leaves
+  the machine; the run stops before starting if Ollama isn't running or
+  lacks the model. Only this variable turns either on: ``NARRATOR_MODE``
+  in ``.env`` does not, so a pipeline run never spends money by
+  accident.
 - ``NARRATE_MAX_INCIDENTS``: cap on incidents narrated in one run
   (default 0 = unlimited), newest first.
 - ``NARRATE_FORCE_REFRESH``: ``1`` narrates every incident again,
@@ -35,7 +38,7 @@ import psycopg
 from loguru import logger
 
 from telcoscope.config import settings
-from telcoscope.narrate.llm import narrate
+from telcoscope.narrate.llm import check_local, narrate
 from telcoscope.rca.engine import DEFAULT_TOP_N
 
 _INCIDENT_QUERY = """
@@ -138,12 +141,18 @@ def narrate_incidents(
 def main() -> int:
     """Run the narration pipeline end-to-end. Returns a process exit code."""
     mode = os.getenv("NARRATE_MODE", "mock").strip().lower() or "mock"
-    if mode not in ("mock", "live"):
-        logger.error("NARRATE_MODE must be 'mock' or 'live', not {!r}", mode)
+    if mode not in ("mock", "live", "local"):
+        logger.error("NARRATE_MODE must be 'mock', 'live' or 'local', not {!r}", mode)
         return 2
     if mode == "live" and not settings.anthropic_api_key:
         logger.error("NARRATE_MODE=live needs ANTHROPIC_API_KEY")
         return 2
+    if mode == "local":
+        problem = check_local()
+        if problem:
+            logger.error("NARRATE_MODE=local: {}", problem)
+            return 2
+        logger.info("Local narrator: {} at {}", settings.ollama_model, settings.ollama_url)
     top_n = int(os.getenv("NARRATE_TOP_N", str(DEFAULT_TOP_N)))
     force = os.getenv("NARRATE_FORCE_REFRESH", "0").strip() == "1"
     max_incidents = int(os.getenv("NARRATE_MAX_INCIDENTS", "0"))

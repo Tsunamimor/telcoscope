@@ -33,7 +33,11 @@ class Settings(BaseSettings):
     # --- Anthropic / LLM narrator ---
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-haiku-4-5-20251001"
-    narrator_mode: Literal["mock", "live"] = "mock"
+    narrator_mode: Literal["mock", "live", "local"] = "mock"
+
+    # --- Local narrator (Ollama; NARRATE_MODE=local) ---
+    ollama_url: str = "http://localhost:11434"
+    ollama_model: str = "llama3.2:3b"
 
     # --- Synthetic data generator ---
     synth_num_cells: int = 100

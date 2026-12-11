@@ -100,5 +100,5 @@ rca:  ## Evaluate RCA rules against incidents and persist top-N hypotheses
 	python -m telcoscope.rca.run
 
 .PHONY: narrate
-narrate:  ## Write an incident narrative from its top-N RCA hypotheses (mock unless NARRATE_MODE=live)
+narrate:  ## Write an incident narrative from its top-N RCA hypotheses (mock unless NARRATE_MODE=live or local)
 	python -m telcoscope.narrate.run

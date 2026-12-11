@@ -45,6 +45,7 @@ dependencies = [
 
     # APIs / LLM
     "anthropic>=0.40",
+    "httpx>=0.27",  # local narrator (Ollama's HTTP API)
     "fastapi>=0.110",
     "uvicorn[standard]>=0.30",
 

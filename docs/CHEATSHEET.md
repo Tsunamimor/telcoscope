@@ -136,10 +136,23 @@ cd ..
 - `RCA_RULES_PATH` — override the shipped `rca/rules.yaml` for a custom library
 
 **Narrator env vars** (defaults: mock mode, every un-narrated incident):
-- `NARRATE_MODE` — `mock` (default, no API calls) or `live` (Anthropic API, needs `ANTHROPIC_API_KEY`, billed). `NARRATOR_MODE` in `.env` does not switch `make narrate` to live
+- `NARRATE_MODE` — `mock` (default, no model calls), `live` (Anthropic API, needs `ANTHROPIC_API_KEY`, billed) or `local` (Ollama on this machine or the LAN, free, nothing leaves the network). `NARRATOR_MODE` in `.env` does not switch `make narrate` to either
+- `OLLAMA_URL` — Ollama server for `local` (default `http://localhost:11434`)
+- `OLLAMA_MODEL` — model for `local` (default `llama3.2:3b`; `phi3:mini` is another small one)
 - `NARRATE_TOP_N` — hypotheses per incident given to the narrator (default `5`)
 - `NARRATE_MAX_INCIDENTS` — cap, newest first (default `0` = unlimited; try `NARRATE_MODE=live NARRATE_MAX_INCIDENTS=3 make narrate` before a full live run)
 - `NARRATE_FORCE_REFRESH` — `1` rewrites every narrative, e.g. after `make rca` or to replace mock text with live (default `0`)
+
+**Local narrator (no external services):**
+
+```bash
+winget install Ollama.Ollama                 # Windows; Linux: curl -fsSL https://ollama.com/install.sh | sh
+ollama pull llama3.2:3b                      # ~2 GB, once
+NARRATE_MODE=local NARRATE_MAX_INCIDENTS=3 make narrate   # try a few first: ~1 min each on a laptop CPU
+NARRATE_MODE=local NARRATE_FORCE_REFRESH=1 make narrate   # then replace every narrative
+```
+
+`make narrate` stops before touching the database if Ollama isn't running (`ollama serve`, or start the Ollama app) or hasn't pulled `OLLAMA_MODEL`.
 
 **Incident webhook env vars** (set once per session):
 - `INCIDENT_WEBHOOK_URL` — the exact UUID path on webhook-tester / your endpoint
