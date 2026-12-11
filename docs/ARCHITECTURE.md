@@ -411,9 +411,9 @@ data lose its way?" — then check that one stage in isolation.
 
 ---
 
-## 5. The four architectural pillars
+## 5. The five architectural pillars
 
-Four design decisions do most of the work. Each has an alternative
+Five design decisions do most of the work. Each has an alternative
 that could have been chosen; each is defensible under scrutiny.
 
 ### 5.1 Long-format raw layer, wide marts
@@ -502,6 +502,30 @@ pydantic schema (`rca/schema.py`), four trigger resolvers
 (`rca/triggers/`), a pure evaluator (`rca/engine.py`), and a
 DELETE+INSERT persistence layer (`rca/persistence.py`) — but the
 payoff scales with rule count. Shipped end-to-end in Week 5 Day 2.
+
+### 5.5 Operator-ready deployment: all inference can run on-prem
+
+**The choice.** Every stage, including the LLM narrator, can run
+inside the operator's network. The narrator has a `local` mode that
+calls a small open model through Ollama on the same machine or LAN
+(`NARRATE_MODE=local`), next to `mock` (a template) and `live` (the
+Anthropic API).
+
+**The alternative.** Rely on a cloud LLM API for narration, making
+telcoscope "local except for the narrator step".
+
+**Why on-prem won.** Mobile operators ship OSS tooling on-prem: PM,
+FM and CM data are subject to data-residency and regulatory limits,
+and a NOC can't depend on an external service being reachable during
+an outage. A rules-first RCA (DEC-006) plus a narrator that never
+phones home is the coherent story for that audience, and it lets
+the whole platform run on a laptop with no external services.
+
+**Cost.** A 3B-parameter model writes plainer, less reliable prose
+than Claude, and on a laptop CPU it can take a minute or more per
+incident. The cloud path stays for when quality matters more than
+residency; mock stays the default so nothing is slow or billed by
+accident. Shipped in Week 6 (BKL-021 / CLS-023).
 
 ---
 
@@ -634,22 +658,30 @@ the system prompt.
 
 - **Narrator** (`narrate/llm.py`) — `narrate(incident)` takes the
   incident row and its top-N `rca_hypotheses` rows together (one
-  narrative per incident, not per hypothesis). Two modes: `mock`, a
-  deterministic template drawn from the same fields (rule snapshot,
-  trigger evidence, confidence), and `live`, Claude Haiku
-  (`settings.anthropic_model`) at temperature 0, retrying with
-  backoff on 429, 529 and 5xx. Live mode raises without
-  `ANTHROPIC_API_KEY` rather than storing mock text.
+  narrative per incident, not per hypothesis). Three modes, all
+  with the same system prompt:
+  - `mock`: a deterministic template drawn from the same fields
+    (rule snapshot, trigger evidence, confidence).
+  - `live`: Claude Haiku (`settings.anthropic_model`) at temperature
+    0, retrying with backoff on 429, 529 and 5xx. Raises without
+    `ANTHROPIC_API_KEY` rather than storing mock text.
+  - `local`: a small open model (`OLLAMA_MODEL`, default
+    `llama3.2:3b`) through Ollama's chat API (`OLLAMA_URL`, default
+    `http://localhost:11434`), at temperature 0 with a fixed seed,
+    retrying on 429, 5xx and timeouts. Fails at once with what to do
+    when Ollama isn't running or lacks the model. Nothing leaves the
+    operator's network (§5.5).
 - **Orchestrator** (`narrate/run.py`, `make narrate`) — reads
   `analytics.incidents` where `narrative IS NULL` and their
   hypotheses by `hypothesis_rank`, writes `incidents.narrative`,
   committing each as it goes. Env vars: `NARRATE_MODE` (`mock`
-  default; only `live` here calls the API, whatever `.env` says),
+  default; only `live` or `local` here calls a model, whatever
+  `.env` says; `local` checks Ollama before touching the database),
   `NARRATE_TOP_N` (5), `NARRATE_MAX_INCIDENTS` (0 = unlimited),
   `NARRATE_FORCE_REFRESH` (1 rewrites every narrative).
 
 Mock is the default everywhere, pipeline, tests and CI, so nothing
-is charged by accident. Narratives are not invalidated when `make rca`
+is charged, or slowed by a local model, by accident. Narratives are not invalidated when `make rca`
 or `make incidents` changes an incident; rerun with
 `NARRATE_FORCE_REFRESH=1`, which also replaces mock text with live.
 
@@ -658,8 +690,8 @@ to fire an alert. Generating the hypotheses themselves — that's
 RCA's job.
 
 **Extension shape.** New prompt templates for different audiences
-(NOC vs field engineer vs C-suite summary). Swap the LLM provider
-by changing one config entry.
+(NOC vs field engineer vs C-suite summary). Swap the local model
+with `OLLAMA_MODEL`, or point `OLLAMA_URL` at a GPU box on the LAN.
 
 ### Alerting (`src/telcoscope/incidents/notifier.py`)
 
@@ -798,7 +830,7 @@ produced by dbt.
 | Bulk load | psycopg `COPY` | SQLAlchemy `bulk_insert_mappings` | `COPY` is ~100× faster for the fact load |
 | Detection ML | scikit-learn IsolationForest + statistical modified z-score | Prophet, deep learning | Mature, fast, explainable — the right level for portfolio scale |
 | Rule engine | YAML + pydantic (discriminated union) | Drools, custom DSL, rule learning, LLM-based RCA | YAML is readable by non-devs; pydantic gives validation for free; rule-learning / LLM paths parked per DEC-006 exit criteria |
-| LLM | Anthropic (Claude Haiku) | OpenAI, local Ollama | Cheap enough that mock mode is optional; API-swappable |
+| LLM | Anthropic (Claude Haiku), or a local model via Ollama | OpenAI, transformers in-process | Haiku when prose quality matters; Ollama keeps all inference on-prem (§5.5) over plain HTTP, without pulling torch into the package |
 | Dashboards | Grafana | Superset, Metabase | Grafana handles time-series natively; has provisioning-as-code |
 | Analyst UI | Streamlit | Dash, Panel | Streamlit is fastest to iterate on for a small team |
 | API | FastAPI | Flask | FastAPI has async, OpenAPI docs, and pydantic integration by default |
@@ -964,8 +996,9 @@ this:
 > numbers from a synthetic-with-ground-truth data generator.
 > An LLM narrator writes each incident up for the on-call
 > engineer; a Streamlit inspector follows in Week 5.
-> It's small enough to run on a laptop with one command,
-> production-shaped enough to demonstrate current best
+> It runs entirely on a laptop with no external services,
+> narrator included,
+> and is production-shaped enough to demonstrate current best
 > practice. I built it to bridge 25 years of RAN experience
 > with modern data engineering.
 

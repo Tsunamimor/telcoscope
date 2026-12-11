@@ -1,10 +1,11 @@
 """LLM-driven incident narrator.
 
 Generates human-readable incident summaries by passing the structured incident
-record (anomaly + ranked RCA hypotheses + supporting evidence) to a Claude
-model via the Anthropic API.
+record (anomaly + ranked RCA hypotheses + supporting evidence) to an LLM: a
+Claude model via the Anthropic API, or a small open model on the operator's
+own machine via Ollama.
 
-Has two modes, configured via ``settings.narrator_mode`` or the ``mode``
+Has three modes, configured via ``settings.narrator_mode`` or the ``mode``
 argument of ``narrate``:
 
 - ``mock``: returns a deterministic, template-based summary. Used in CI and
@@ -12,9 +13,13 @@ argument of ``narrate``:
 - ``live``: calls the Anthropic API. Requires ``settings.anthropic_api_key``
   and raises without it, rather than writing mock text where live text was
   asked for.
+- ``local``: calls an Ollama server (``settings.ollama_url``, default
+  ``http://localhost:11434``) running ``settings.ollama_model``. Nothing
+  leaves the operator's network and nothing is billed. Raises with a clear
+  message if Ollama isn't running or doesn't have the model.
 
-The mock mode is the default — the live mode is opt-in to avoid surprising
-the user with API charges.
+The mock mode is the default — live and local are opt-in, to avoid surprising
+the user with API charges or a slow run waiting on a model.
 """
 
 from __future__ import annotations
@@ -45,7 +50,7 @@ when present.
 - Each hypothesis has a confidence_tier. State a "confident" cause plainly, call a "likely" one likely, and say explicitly that an "uncertain" one is uncertain.
 """
 
-Mode = Literal["mock", "live"]
+Mode = Literal["mock", "live", "local"]
 Tier = Literal["confident", "likely", "uncertain"]
 
 # Confidence tiers (BKL-019). Rule confidences start at 0.60-0.90 and are
@@ -61,11 +66,19 @@ _CAUSE_LEAD: dict[Tier, str] = {
     "uncertain": "Possible cause",
 }
 
-# Live mode: attempts on 429, 5xx (529 overloaded included) and connection
-# errors before the error is raised.
+# Live and local modes: attempts on 429, 5xx (529 overloaded included) and
+# timeouts (live: connection errors too) before the error is raised.
 MAX_ATTEMPTS = 5
 _BACKOFF_BASE_S = 2.0
 _BACKOFF_MAX_S = 60.0
+
+# Local mode. A small model on a laptop CPU can take a minute or more per
+# narrative, and the first call also loads the model.
+_LOCAL_CONNECT_TIMEOUT_S = 5.0
+_LOCAL_READ_TIMEOUT_S = 300.0
+# Ollama samples even at temperature 0; a fixed seed makes reruns repeat.
+LOCAL_SEED = 0
+_MAX_OUTPUT_TOKENS = 400
 
 
 def narrate(incident: dict[str, Any], *, mode: Mode | None = None) -> str:
@@ -81,7 +94,7 @@ def narrate(incident: dict[str, Any], *, mode: Mode | None = None) -> str:
         hypotheses carrying ``likely_cause`` directly is also accepted. Any
         key may be missing.
     mode:
-        ``mock`` or ``live``; defaults to ``settings.narrator_mode``.
+        ``mock``, ``live`` or ``local``; defaults to ``settings.narrator_mode``.
 
     Returns:
     -------
@@ -92,7 +105,9 @@ def narrate(incident: dict[str, Any], *, mode: Mode | None = None) -> str:
         return _mock_narrate(incident)
     if mode == "live":
         return _live_narrate(incident)
-    raise ValueError(f"unknown narrator mode {mode!r} (expected 'mock' or 'live')")
+    if mode == "local":
+        return _local_narrate(incident)
+    raise ValueError(f"unknown narrator mode {mode!r} (expected 'mock', 'live' or 'local')")
 
 
 # --- mock -------------------------------------------------------------------
@@ -301,7 +316,7 @@ def _live_narrate(incident: dict[str, Any], *, sleep: Callable[[float], None] = 
         try:
             message = client.messages.create(
                 model=settings.anthropic_model,
-                max_tokens=400,
+                max_tokens=_MAX_OUTPUT_TOKENS,
                 temperature=0,
                 system=SYSTEM_PROMPT,
                 messages=[{"role": "user", "content": user_content}],
@@ -349,6 +364,140 @@ def _client(api_key: str) -> Any:
     from anthropic import Anthropic
 
     return Anthropic(api_key=api_key, max_retries=0)
+
+
+# --- local (Ollama) -----------------------------------------------------------
+
+
+def _local_narrate(incident: dict[str, Any], *, sleep: Callable[[float], None] = time.sleep) -> str:
+    """Call Ollama's chat API, retrying with backoff on 429, 5xx and timeouts.
+
+    Fails at once, with what to do, when Ollama isn't running or doesn't
+    have the model: retrying cannot fix either.
+    """
+    import httpx
+
+    model = settings.ollama_model
+    body = {
+        "model": model,
+        "stream": False,
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": _format_incident_for_prompt(_with_tiers(incident))},
+        ],
+        "options": {"temperature": 0, "seed": LOCAL_SEED, "num_predict": _MAX_OUTPUT_TOKENS},
+    }
+    url = _ollama_url("/api/chat")
+    client = _http_client()
+
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        retry_after = None
+        try:
+            response = client.post(url, json=body)
+        except httpx.ConnectError as e:
+            raise RuntimeError(_not_running(e)) from e
+        except httpx.TimeoutException as e:
+            failure = f"{type(e).__name__} after {_LOCAL_READ_TIMEOUT_S:.0f}s"
+            error: Exception = e
+        else:
+            status = response.status_code
+            if status < 300:
+                return _local_text(response)
+            if status == 404:
+                raise RuntimeError(
+                    f"Ollama at {settings.ollama_url} has no model {model!r} "
+                    f"({_ollama_error(response)}); run `ollama pull {model}` or set OLLAMA_MODEL"
+                )
+            if status != 429 and status < 500:
+                raise RuntimeError(
+                    f"Ollama rejected the request ({status}): {_ollama_error(response)}"
+                )
+            failure = f"HTTP {status}: {_ollama_error(response)}"
+            error = httpx.HTTPStatusError(failure, request=response.request, response=response)
+            retry_after = response.headers.get("retry-after")
+        if attempt == MAX_ATTEMPTS:
+            raise RuntimeError(f"Ollama failed {MAX_ATTEMPTS} times; last: {failure}") from error
+        delay = _backoff(attempt, retry_after)
+        logger.warning(
+            "Ollama {} (attempt {}/{}), retrying in {:.1f}s", failure, attempt, MAX_ATTEMPTS, delay
+        )
+        sleep(delay)
+    raise AssertionError("unreachable")  # the loop returns or raises
+
+
+def check_local() -> str | None:
+    """Why local mode can't run right now, or None if it can.
+
+    Lets ``make narrate`` stop before touching the database when Ollama
+    isn't running or hasn't pulled the model.
+    """
+    import httpx
+
+    try:
+        response = _http_client().get(_ollama_url("/api/tags"))
+    except httpx.ConnectError as e:
+        return _not_running(e)
+    except httpx.HTTPError as e:
+        return f"Ollama at {settings.ollama_url} did not answer: {type(e).__name__}"
+    if response.status_code >= 300:
+        return f"Ollama at {settings.ollama_url} answered HTTP {response.status_code}"
+    try:
+        models = response.json().get("models") or []
+        names = {str(m.get("name")) for m in models if isinstance(m, dict)}
+    except (ValueError, AttributeError):
+        return f"Ollama at {settings.ollama_url} sent an unexpected model list"
+    wanted = settings.ollama_model
+    if wanted not in names and f"{wanted}:latest" not in names:
+        have = ", ".join(sorted(names)) or "none"
+        return (
+            f"Ollama at {settings.ollama_url} has no model {wanted!r} (has: {have}); "
+            f"run `ollama pull {wanted}` or set OLLAMA_MODEL"
+        )
+    return None
+
+
+def _local_text(response: Any) -> str:
+    """The narrative from an Ollama chat response; raises if there is none."""
+    try:
+        data = response.json()
+        text = str(data["message"]["content"]).strip()
+    except (ValueError, KeyError, TypeError) as e:
+        raise RuntimeError(f"Ollama sent an unexpected response: {response.text[:200]!r}") from e
+    if not text:
+        # Storing "" would mark the incident narrated and hide the failure.
+        raise RuntimeError("Ollama returned an empty narrative")
+    if data.get("done_reason") == "length":
+        logger.warning("Narrative hit the token limit and may be cut off")
+    return text
+
+
+def _ollama_url(path: str) -> str:
+    return settings.ollama_url.rstrip("/") + path
+
+
+def _ollama_error(response: Any) -> str:
+    """Ollama's own error message if it sent one, else the start of the body."""
+    try:
+        return str(response.json().get("error") or response.text[:200])
+    except (ValueError, AttributeError):
+        return str(response.text[:200])
+
+
+def _not_running(e: Exception) -> str:
+    return (
+        f"No Ollama answering at {settings.ollama_url} ({type(e).__name__}); "
+        "start it with `ollama serve`, or set OLLAMA_URL"
+    )
+
+
+@lru_cache(maxsize=1)
+def _http_client() -> Any:
+    """One HTTP client for the run; ``_local_narrate`` does the retries."""
+    import httpx
+
+    return httpx.Client(
+        timeout=httpx.Timeout(_LOCAL_READ_TIMEOUT_S, connect=_LOCAL_CONNECT_TIMEOUT_S)
+    )
 
 
 def _format_incident_for_prompt(incident: dict[str, Any]) -> str:
