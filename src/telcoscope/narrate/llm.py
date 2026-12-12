@@ -60,7 +60,7 @@ Tier = Literal["confident", "likely", "uncertain"]
 UNCERTAIN_BELOW = 0.30
 CONFIDENT_FROM = 0.60
 
-_CAUSE_LEAD: dict[Tier, str] = {
+CAUSE_LEAD: dict[Tier, str] = {
     "confident": "Most likely cause",
     "likely": "Likely cause",
     "uncertain": "Possible cause",
@@ -157,9 +157,9 @@ def _mock_narrate(incident: dict[str, Any]) -> str:
     confidence = _as_float(top.get("confidence"))
     rule = f"{top['rule_id']}, " if top.get("rule_id") else ""
     tier = confidence_tier(confidence)
-    sentences.append(f"{_CAUSE_LEAD[tier]}: {cause} ({rule}confidence {confidence:.0%}).")
+    sentences.append(f"{CAUSE_LEAD[tier]}: {cause} ({rule}confidence {confidence:.0%}).")
 
-    cited = _evidence_phrases(top.get("evidence"))
+    cited = evidence_phrases(top.get("evidence"))
     if cited:
         sentences.append("Evidence: " + "; ".join(cited) + ".")
 
@@ -223,7 +223,7 @@ def _join(items: list[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
-def _evidence_phrases(evidence: Any) -> list[str]:
+def evidence_phrases(evidence: Any) -> list[str]:
     """One phrase per trigger in a hypothesis's evidence."""
     if isinstance(evidence, list):  # older shape: ready-made strings
         return [str(e) for e in evidence]
