@@ -12,7 +12,7 @@
 |---|---|
 | **Version** | v0.7 |
 | **Last updated** | 2026-12-12 |
-| **Current week** | 5 — Day 3 complete (LLM narrator shipped on `wk5/day3-narrator`: `make narrate` writes one paragraph per incident to `analytics.incidents.narrative` from its top-N RCA hypotheses, mock by default; 625 of 625 dev incidents narrated) |
+| **Current week** | 6 — backlog cleared, no open items (last closed: BKL-020 as CLS-026). Still to do: Week 5 Day 4 (Streamlit incident inspector) and Day 5 (FastAPI service), both still skeletons, then Week 6's pytest coverage and README case study |
 
 ---
 
