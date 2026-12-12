@@ -110,8 +110,10 @@ ignore = [
 ]
 
 [tool.ruff.lint.isort]
-# `src` includes apps/, whose streamlit/ folder would otherwise make the
-# streamlit package look first-party.
+# `src` includes apps/, which makes its folders (streamlit/, api/) look like
+# top-level packages: streamlit is the third-party library, and the apps are
+# imported as `apps.<name>`.
+known-first-party = ["telcoscope", "apps"]
 known-third-party = ["streamlit"]
 
 [tool.ruff.lint.pydocstyle]
