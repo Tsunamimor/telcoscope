@@ -184,7 +184,8 @@ git push                                        # or `git push -u origin <branch
 ## Running individual tests
 
 ```bash
-pytest                                              # whole suite (with coverage)
+pytest                                              # whole suite, coverage of src/ and apps/
+pytest --cov-fail-under=90                          # as CI's dbt-build job does (needs the populated DB)
 pytest -x --tb=short                                # stop on first failure, concise traceback
 pytest tests/rca/                                   # one directory
 pytest tests/rca/test_engine.py -v                  # one file
@@ -197,7 +198,7 @@ pytest tests/rca/test_engine.py::test_top_n_truncates   # one test
 ruff format src tests apps                      # format files in place
 ruff check --fix src tests apps                 # auto-fix lint errors
 ruff format --check src tests apps              # CI check mode (no changes)
-mypy src                                        # type-check (CI runs this)
+mypy src                                        # type-check (CI fails on any error)
 ```
 
 CI runs all three on every PR. If a pre-commit or local lint pass reformats files, commit the diff (don't amend — the project prefers new commits per fix).
