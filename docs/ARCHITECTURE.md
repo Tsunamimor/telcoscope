@@ -737,7 +737,14 @@ contract (`notify(payload) -> bool`).
   `telcoscope.inspector`; `apps/streamlit/app.py` is layout only.
   An incident's ID sits in the URL (`?incident=<uuid>`).
 - **FastAPI service** — programmatic access. Automation-facing.
-  Wk 5.
+  Shipped Week 5 Day 5 (`make api`, `:8000`, docs at `/docs`):
+  read-only `GET` endpoints for the incident list (filters,
+  offset paging), one incident with its ranked hypotheses, its
+  detections, alarms, CM changes and KPIs with baselines, and
+  the anomaly list; `/health` and `/ready` probes. It reads
+  through `telcoscope.inspector.queries`, the inspector's own
+  read layer, on a read-only connection per request; an
+  unreachable database is a 503.
 
 **Doesn't own.** Producing the data being displayed.
 
@@ -918,7 +925,7 @@ Ordered by cost/value ratio, most attractive first.
   honestly against `synth_truth` (DEC-003, DEC-005)
 - **Week 4** ✓ — incident grouping (DEC-004), timeline mart,
   Grafana ops dashboard, webhook notifier with Synology NAS
-- **Week 5** — in progress
+- **Week 5** ✓
   - Day 1 ✓ — BKL-004 `cell_id` harmonisation to BIGINT
     (CLS-005), dbt relationships guards
   - Day 2 ✓ (in review) — DEC-006 RCA engine end-to-end
@@ -930,7 +937,8 @@ Ordered by cost/value ratio, most attractive first.
   - Day 4 ✓ — Streamlit incident inspector (`make app`): filter
     and pick an incident, then its KPI timeline with detections,
     alarms and CM changes, narrative and RCA hypotheses
-  - Day 5 — FastAPI service
+  - Day 5 ✓ — FastAPI service (`make api`): read-only incidents,
+    hypotheses and anomalies endpoints, OpenAPI docs at `/docs`
 - **Week 6** — pytest coverage, CI green, README case study
 - **Week 7** — optional AWS deploy
 - **Week 8** — LinkedIn essay and interview prep
