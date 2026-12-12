@@ -728,7 +728,14 @@ contract (`notify(payload) -> bool`).
   bar chart, incident timeline, and incident table with a
   repeat-offender heat column.
 - **Streamlit incident inspector** — analyst-shaped drill-down.
-  Data-team-facing. Wk 5.
+  Data-team-facing. Shipped Week 5 Day 4 (`make app`, `:8501`):
+  filter and pick an incident, then see its KPI against the
+  detector's seasonal baseline with each detection marked, the
+  eNB's alarms and CM changes on the same time axis, the
+  narrative, and the RCA hypotheses worded in the narrator's
+  confidence tiers. Queries and figures live in
+  `telcoscope.inspector`; `apps/streamlit/app.py` is layout only.
+  An incident's ID sits in the URL (`?incident=<uuid>`).
 - **FastAPI service** — programmatic access. Automation-facing.
   Wk 5.
 
@@ -920,7 +927,9 @@ Ordered by cost/value ratio, most attractive first.
   - Day 3 ✓ — LLM narrator against `rca_hypotheses`: one
     paragraph per incident in `incidents.narrative`, mock by
     default, `make narrate`
-  - Day 4 — Streamlit incident inspector
+  - Day 4 ✓ — Streamlit incident inspector (`make app`): filter
+    and pick an incident, then its KPI timeline with detections,
+    alarms and CM changes, narrative and RCA hypotheses
   - Day 5 — FastAPI service
 - **Week 6** — pytest coverage, CI green, README case study
 - **Week 7** — optional AWS deploy
@@ -999,7 +1008,8 @@ this:
 > notifies via webhook — all with honest precision/recall
 > numbers from a synthetic-with-ground-truth data generator.
 > An LLM narrator writes each incident up for the on-call
-> engineer; a Streamlit inspector follows in Week 5.
+> engineer, and a Streamlit inspector lets an analyst drill into
+> any incident.
 > It runs entirely on a laptop with no external services,
 > narrator included,
 > and is production-shaped enough to demonstrate current best

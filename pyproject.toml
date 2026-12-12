@@ -109,6 +109,11 @@ ignore = [
     "SIM108",                        # NEW - if/else vs ternary is a style preference
 ]
 
+[tool.ruff.lint.isort]
+# `src` includes apps/, whose streamlit/ folder would otherwise make the
+# streamlit package look first-party.
+known-third-party = ["streamlit"]
+
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
