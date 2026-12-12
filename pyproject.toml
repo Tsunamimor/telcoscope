@@ -137,7 +137,7 @@ plugins = ["pydantic.mypy"]
 # --- Pytest ---
 [tool.pytest.ini_options]
 minversion = "8.0"
-addopts = "-ra --strict-markers --cov=telcoscope --cov-report=term-missing"
+addopts = "-ra --strict-markers --cov --cov-report=term-missing"
 testpaths = ["tests"]
 markers = [
     "integration: tests that require Docker services to be running",
@@ -145,7 +145,7 @@ markers = [
 ]
 
 [tool.coverage.run]
-source = ["src/telcoscope"]
+source = ["src/telcoscope", "apps"]
 omit = ["*/tests/*", "*/__init__.py"]
 
 [tool.coverage.report]

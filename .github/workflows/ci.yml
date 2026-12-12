@@ -56,7 +56,6 @@ jobs:
 
       - name: Mypy
         run: mypy src
-        continue-on-error: true  # tighten over time
 
       - name: Pytest
         env:
@@ -66,14 +65,9 @@ jobs:
           POSTGRES_USER: telcoscope
           POSTGRES_PASSWORD: telcoscope
           NARRATOR_MODE: mock
-        run: pytest -v --cov=telcoscope --cov-report=xml
-
-      - name: Upload coverage
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-report
-          path: coverage.xml
+        # Fast signal without data; coverage is measured in dbt-build,
+        # where the DB-driven tests run too.
+        run: pytest -v --no-cov
 
   dbt-build:
     name: dbt build (full pipeline)
@@ -214,8 +208,9 @@ jobs:
           dbt show --select mart_rca_evaluation --output json --limit 50
 
       # lint-and-test skips the DB-driven tests (its database is empty);
-      # here the pipeline has populated one, so a skip is a failure.
-      - name: DB-driven tests against the populated database
+      # here the pipeline has populated one, so a skip is a failure. The
+      # whole suite runs here, so this is where coverage is measured.
+      - name: Full test suite with coverage, against the populated database
         env:
           POSTGRES_HOST: localhost
           POSTGRES_PORT: 5432
@@ -223,4 +218,11 @@ jobs:
           POSTGRES_USER: telcoscope
           POSTGRES_PASSWORD: telcoscope
           REQUIRE_DB_TESTS: "1"
-        run: pytest tests/rca tests/detect tests/incidents tests/narrate tests/inspector tests/api -v --no-cov
+        run: pytest -v --cov-report=xml --cov-fail-under=90
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.xml
