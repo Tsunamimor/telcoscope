@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 from itertools import pairwise
 
+import polars as pl
 import pytest
 
 from telcoscope.inspector import queries as q
@@ -122,9 +123,39 @@ def test_hypotheses_come_best_first(conn, incident):
 # --- surroundings -------------------------------------------------------------
 
 
-def test_kpi_baseline_matches_the_statistical_detector(conn):
-    """The timeline's baseline is the median the detector stored."""
-    rows = []
+def test_kpi_baseline_is_the_detectors_hour_of_week_median(conn, incident):
+    """The timeline's baseline groups as the statistical detector does.
+
+    Recomputed with polars' weekday and hour, the detector's own grouping,
+    over the cell's whole history, and compared at every hour.
+    """
+    with conn.cursor() as cur:
+        cur.execute(
+            f"SELECT ts, {', '.join(f'{k}::double precision AS {k}' for k in q.KPIS)} "
+            "FROM dbt_dev_marts.mart_kpi_cell_hourly WHERE cell_id = %s",
+            (incident["cell_id"],),
+        )
+        mart = pl.DataFrame(cur.fetchall(), schema=["ts", *q.KPIS], orient="row")
+    keyed = mart.with_columns(
+        pl.col("ts").dt.weekday().alias("_dow"), pl.col("ts").dt.hour().alias("_hod")
+    )
+    medians = keyed.group_by(["_dow", "_hod"]).agg(
+        [pl.col(k).median().alias(f"{k}_baseline") for k in q.KPIS]
+    )
+    expected = keyed.join(medians, on=["_dow", "_hod"]).sort("ts")
+    series = q.get_kpi_series(conn, incident["cell_id"], mart["ts"].min(), mart["ts"].max())
+    assert len(series) == expected.height > 0
+    for got, want in zip(series, expected.iter_rows(named=True), strict=True):
+        for k in q.KPIS:
+            assert got[f"{k}_baseline"] == pytest.approx(want[f"{k}_baseline"]), (want["ts"], k)
+
+
+def test_kpi_baseline_matches_the_detectors_stored_median(conn):
+    """Where the detector flagged something, its stored median is the baseline.
+
+    CI's database (a week of data) has no statistical detections, so
+    there this checks nothing; the test above covers it.
+    """
     with conn.cursor() as cur:
         cur.execute(
             """
@@ -136,7 +167,6 @@ def test_kpi_baseline_matches_the_statistical_detector(conn):
             """
         )
         rows = cur.fetchall()
-    assert rows
     for cell_id, ts, kpi, median in rows:
         [point] = q.get_kpi_series(conn, cell_id, ts, ts)
         assert point[f"{kpi}_baseline"] == pytest.approx(median), (cell_id, ts, kpi)
