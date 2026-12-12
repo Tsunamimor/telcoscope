@@ -18,8 +18,9 @@ make up                               # bring up stack
 | dbt docs | http://localhost:8081 | `cd dbt && dbt docs generate --profiles-dir . && dbt docs serve --profiles-dir . --port 8081` |
 | Webhook-tester (NAS) | `http://192.168.68.5:<port>/<uuid>` | Set `INCIDENT_WEBHOOK_URL` to the UUID path before `make incidents` |
 | GitHub Actions | https://github.com/Tsunamimor/telcoscope/actions | Fires on push/PR to `master` or `main` |
+| Incident inspector (Streamlit) | http://localhost:8501 | `make app`; link to one incident with `?incident=<uuid>` |
 
-**Coming soon:** Streamlit (Wk 5, `:8501`) · FastAPI (Wk 5, `:8000`, `/docs`) · AWS deploy (Wk 7 stretch).
+**Coming soon:** FastAPI (Wk 5, `:8000`, `/docs`) · AWS deploy (Wk 7 stretch).
 
 ## Full pipeline — one session
 
