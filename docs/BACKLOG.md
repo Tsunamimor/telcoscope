@@ -12,7 +12,7 @@
 |---|---|
 | **Version** | v0.7 |
 | **Last updated** | 2026-12-12 |
-| **Current week** | 6 — backlog cleared, no open items (last closed: BKL-020 as CLS-026). Week 5 Day 4 done: the Streamlit incident inspector (`make app`, PR #43). Still to do: Week 5 Day 5 (FastAPI service, still a skeleton), then Week 6's pytest coverage and README case study |
+| **Current week** | 6 — backlog cleared, no open items (last closed: BKL-020 as CLS-026). Week 5 complete: the Streamlit incident inspector (`make app`, PR #43) and the read-only FastAPI service (`make api`, PR #45). Still to do: Week 6's pytest coverage and README case study |
 
 ---
 
