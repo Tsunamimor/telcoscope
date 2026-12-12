@@ -16,10 +16,18 @@ the latest engine output. The FK's ON DELETE CASCADE on
 ``incidents`` also means an incident being deleted takes its
 hypotheses with it, so this module never needs to clean up after an
 upstream delete.
+
+When the new hypotheses differ from the stored ones, the incident's
+narrative is cleared so ``make narrate`` writes it again (BKL-020).
+Every ``make rca`` rewrites every incident, so an unchanged set leaves
+the narrative alone.
 """
 
 from __future__ import annotations
 
+import json
+from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from loguru import logger
@@ -48,6 +56,32 @@ _DELETE_SQL = """
     DELETE FROM analytics.rca_hypotheses WHERE incident_id = %s
 """
 
+_SELECT_SQL = """
+    SELECT hypothesis_rank, rule_id, confidence, evidence
+    FROM analytics.rca_hypotheses
+    WHERE incident_id = %s
+    ORDER BY hypothesis_rank
+"""
+
+_CLEAR_NARRATIVE_SQL = """
+    UPDATE analytics.incidents SET narrative = NULL
+    WHERE incident_id = %s AND narrative IS NOT NULL
+"""
+
+_Snapshot = list[tuple[int, str, Decimal, Any]]
+
+
+def _snapshot(hypotheses: list[Hypothesis]) -> _Snapshot:
+    """The new hypotheses as they will read back from the table.
+
+    ``confidence`` is NUMERIC(5,4) and ``evidence`` goes through JSON, so
+    both are normalised the same way before comparing with stored rows.
+    """
+    return [
+        (rank, h.rule_id, Decimal(f"{h.confidence:.4f}"), json.loads(json.dumps(h.evidence)))
+        for rank, h in enumerate(hypotheses, start=1)
+    ]
+
 
 def persist_hypotheses(
     incident_id: str | UUID,
@@ -61,7 +95,8 @@ def persist_hypotheses(
     position (1 = highest confidence). The caller is expected to
     pass a confidence-sorted list — ``rca.engine.evaluate_incident``
     already does that. Passing an empty list clears all hypotheses
-    for the incident.
+    for the incident. If the set differs from the stored one, the
+    incident's narrative is cleared.
 
     All DB work happens in a single transaction (commit on return).
     Returns the number of rows inserted.
@@ -69,6 +104,11 @@ def persist_hypotheses(
     inc_id = str(incident_id)
 
     with conn.cursor() as cur:
+        cur.execute(_SELECT_SQL, (inc_id,))
+        changed = [tuple(row) for row in cur.fetchall()] != _snapshot(hypotheses)
+        if changed:
+            cur.execute(_CLEAR_NARRATIVE_SQL, (inc_id,))
+
         cur.execute(_DELETE_SQL, (inc_id,))
         deleted = cur.rowcount
 

@@ -17,8 +17,11 @@ Options (env vars):
 - ``NARRATE_MAX_INCIDENTS``: cap on incidents narrated in one run
   (default 0 = unlimited), newest first.
 - ``NARRATE_FORCE_REFRESH``: ``1`` narrates every incident again,
-  replacing stored narratives (default 0). Needed after ``make rca``
-  changes hypotheses, or to replace mock narratives with live ones.
+  replacing stored narratives (default 0). Needed to replace mock
+  narratives with live ones, or after changing ``NARRATE_TOP_N``. Not
+  needed after ``make incidents`` or ``make rca``: when either changes
+  what the narrator reads, it clears that incident's narrative
+  (BKL-020).
 - ``NARRATE_TOP_N``: hypotheses per incident given to the narrator
   (default 5, RCA's default).
 

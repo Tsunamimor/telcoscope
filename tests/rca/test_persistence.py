@@ -232,3 +232,66 @@ def test_persist_is_idempotent(conn, test_incident_id):
     assert len(rows) == 2
     assert rows[0][0] == "rca_001"
     assert rows[1][0] == "rca_002"
+
+
+# --- narrative invalidation (BKL-020) ----------------------------------------
+
+
+def _narrative(conn, incident_id):
+    (text,) = conn.execute(
+        "SELECT narrative FROM analytics.incidents WHERE incident_id = %s", (incident_id,)
+    ).fetchone()
+    conn.rollback()
+    return text
+
+
+def _set_narrative(conn, incident_id):
+    conn.execute(
+        "UPDATE analytics.incidents SET narrative = 'old text' WHERE incident_id = %s",
+        (incident_id,),
+    )
+    conn.commit()
+
+
+def test_persist_unchanged_hypotheses_keep_the_narrative(conn, test_incident_id):
+    """Every `make rca` rewrites every incident; the same output is no change."""
+    hypotheses = [_make_hypothesis("rca_001", 0.7123), _make_hypothesis("rca_003", 0.05)]
+    persist_hypotheses(test_incident_id, hypotheses, conn)
+    _set_narrative(conn, test_incident_id)
+
+    persist_hypotheses(test_incident_id, hypotheses, conn)
+    assert _narrative(conn, test_incident_id) == "old text"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda hs: [hs[0], _make_hypothesis("rca_004", 0.3)],  # another rule
+        lambda hs: hs[::-1],  # re-ranked
+        lambda hs: [_make_hypothesis("rca_001", 0.7124), hs[1]],  # confidence
+        lambda hs: hs[:1],  # one fewer
+        lambda hs: [],  # none left
+        lambda hs: [
+            Hypothesis(hs[0].rule_id, hs[0].confidence, {**hs[0].evidence, "anchor_ts": "x"}),
+            hs[1],
+        ],  # evidence
+    ],
+    ids=["rule", "rank", "confidence", "fewer", "none", "evidence"],
+)
+def test_persist_changed_hypotheses_clear_the_narrative(conn, test_incident_id, change):
+    hypotheses = [_make_hypothesis("rca_001", 0.7123), _make_hypothesis("rca_003", 0.05)]
+    persist_hypotheses(test_incident_id, hypotheses, conn)
+    _set_narrative(conn, test_incident_id)
+
+    persist_hypotheses(test_incident_id, change(hypotheses), conn)
+    assert _narrative(conn, test_incident_id) is None
+
+
+def test_persist_first_hypotheses_clear_a_no_cause_narrative(conn, test_incident_id):
+    """A narrative written when no rule matched is stale once one does."""
+    _set_narrative(conn, test_incident_id)
+    persist_hypotheses(test_incident_id, [], conn)
+    assert _narrative(conn, test_incident_id) == "old text"
+
+    persist_hypotheses(test_incident_id, [_make_hypothesis("rca_002", 0.7)], conn)
+    assert _narrative(conn, test_incident_id) is None
