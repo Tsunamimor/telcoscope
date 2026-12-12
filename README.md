@@ -89,6 +89,7 @@ Then open:
 - **Grafana**: http://localhost:3000 (admin / admin)
 - **Adminer** (DB explorer): http://localhost:8080
 - **Streamlit incident inspector**: http://localhost:8501 (after `make app`)
+- **HTTP API docs**: http://localhost:8000/docs (after `make api`)
 
 To tear everything down: `make down`.
 

@@ -19,8 +19,9 @@ make up                               # bring up stack
 | Webhook-tester (NAS) | `http://192.168.68.5:<port>/<uuid>` | Set `INCIDENT_WEBHOOK_URL` to the UUID path before `make incidents` |
 | GitHub Actions | https://github.com/Tsunamimor/telcoscope/actions | Fires on push/PR to `master` or `main` |
 | Incident inspector (Streamlit) | http://localhost:8501 | `make app`; link to one incident with `?incident=<uuid>` |
+| HTTP API (FastAPI) | http://localhost:8000/docs | `make api`; read-only, e.g. `curl 'localhost:8000/incidents?severity=critical&limit=5'` |
 
-**Coming soon:** FastAPI (Wk 5, `:8000`, `/docs`) · AWS deploy (Wk 7 stretch).
+**Coming soon:** AWS deploy (Wk 7 stretch).
 
 ## Full pipeline — one session
 
