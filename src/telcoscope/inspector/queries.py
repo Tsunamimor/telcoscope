@@ -1,8 +1,10 @@
-"""Read one incident and its surroundings for the incident inspector.
+"""Read incidents, anomalies and their surroundings from the database.
 
-Every function takes an open psycopg connection and returns plain
-Python (dicts and lists), so the Streamlit page can cache the results
-and the tests can check them without a browser.
+The read layer behind both presentation apps: the Streamlit incident
+inspector and the HTTP API. Every function takes an open psycopg
+connection and returns plain Python (dicts and lists), so the page can
+cache the results, the API can validate them into its response models,
+and the tests can check them without either.
 """
 
 from __future__ import annotations
@@ -75,7 +77,7 @@ _LIST_SQL = """
       AND (%(since)s::timestamptz IS NULL OR i.ts_end >= %(since)s::timestamptz)
       AND (%(until)s::timestamptz IS NULL OR i.ts_start < %(until)s::timestamptz)
     ORDER BY i.ts_start DESC, i.incident_id
-    LIMIT %(limit)s
+    LIMIT %(limit)s OFFSET %(offset)s
 """
 
 NO_RULE = "(no matching rule)"
@@ -92,6 +94,7 @@ def list_incidents(
     since: datetime | None = None,
     until: datetime | None = None,
     limit: int = 1000,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
     """Incidents matching every filter given, newest first.
 
@@ -110,6 +113,7 @@ def list_incidents(
         "since": since,
         "until": until,
         "limit": limit,
+        "offset": offset,
     }
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(_LIST_SQL, params)
@@ -120,6 +124,52 @@ def list_incidents(
         if row["top_confidence"] is not None:
             row["top_confidence"] = float(row["top_confidence"])
     return rows
+
+
+_ANOMALIES_SQL = """
+    SELECT anomaly_uid, ts, cell_id, kpi_name, method, score, severity, context, detected_at
+    FROM analytics.anomalies
+    WHERE (%(severities)s::text[] IS NULL OR severity = ANY(%(severities)s::text[]))
+      AND (%(kpis)s::text[] IS NULL OR kpi_name = ANY(%(kpis)s::text[]))
+      AND (%(methods)s::text[] IS NULL OR method = ANY(%(methods)s::text[]))
+      AND (%(cell_id)s::bigint IS NULL OR cell_id = %(cell_id)s::bigint)
+      AND (%(since)s::timestamptz IS NULL OR ts >= %(since)s::timestamptz)
+      AND (%(until)s::timestamptz IS NULL OR ts < %(until)s::timestamptz)
+    ORDER BY ts DESC, anomaly_uid DESC
+    LIMIT %(limit)s OFFSET %(offset)s
+"""
+
+
+def list_anomalies(
+    conn: psycopg.Connection,
+    *,
+    severities: list[str] | None = None,
+    kpis: list[str] | None = None,
+    methods: list[str] | None = None,
+    cell_id: int | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    limit: int = 1000,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    """Detections matching every filter given, newest KPI hour first.
+
+    ``None`` (or an empty list) means no filter; ``since`` is inclusive
+    and ``until`` exclusive, both on the KPI hour (``ts``).
+    """
+    params = {
+        "severities": severities or None,
+        "kpis": kpis or None,
+        "methods": methods or None,
+        "cell_id": cell_id,
+        "since": since,
+        "until": until,
+        "limit": limit,
+        "offset": offset,
+    }
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(_ANOMALIES_SQL, params)
+        return cur.fetchall()
 
 
 _FILTER_OPTIONS_SQL = """
@@ -237,7 +287,7 @@ def get_kpi_series(
 
 
 _DETECTIONS_SQL = """
-    SELECT ts, kpi_name, method, score, severity, context
+    SELECT anomaly_uid, ts, cell_id, kpi_name, method, score, severity, context, detected_at
     FROM analytics.anomalies
     WHERE cell_id = %(cell_id)s AND ts BETWEEN %(start)s AND %(end)s
     ORDER BY ts, kpi_name, method
