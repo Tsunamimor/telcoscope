@@ -11,47 +11,14 @@
 | Field | Value |
 |---|---|
 | **Version** | v0.7 |
-| **Last updated** | 2026-12-10 |
+| **Last updated** | 2026-12-12 |
 | **Current week** | 5 — Day 3 complete (LLM narrator shipped on `wk5/day3-narrator`: `make narrate` writes one paragraph per incident to `analytics.incidents.narrative` from its top-N RCA hypotheses, mock by default; 625 of 625 dev incidents narrated) |
 
 ---
 
 ## 1. Open items
 
-### BKL-020 — Invalidate narratives when upstream data changes
-
-**Opened:** 2026-12-08 (surfaced during Week 5 Day 3 agent run)
-**Priority:** Low — correctness-adjacent but not blocking
-**Area:** `src/telcoscope/incidents/persistence.py`, `src/telcoscope/rca/persistence.py`
-
-**Context.** `incidents.narrative` is written by `make narrate` and
-not touched by other pipeline stages. When `make incidents`
-reclassifies an incident or `make rca` re-ranks its hypotheses,
-the narrative becomes stale — pointing to a cause the current
-hypothesis set may no longer agree with.
-
-Today's workaround: `NARRATE_FORCE_REFRESH=1 make narrate` after
-upstream changes. Fine for a one-operator laptop; not scalable.
-
-**Actions when picked up:**
-- On `incidents/persistence.py` UPDATE: clear `narrative` if any
-  field the narrator reads has changed (severity, ts_start, ts_end,
-  dominant_kpi, detection_count, methods). The upsert runs for every
-  incident on every `make incidents`, so compare old and new values
-  rather than clearing on every write.
-- On `rca/persistence.py` DELETE+INSERT: clear `narrative` for the
-  affected `incident_id` only if the new hypotheses differ from the
-  old ones (rule_id, rank, confidence, evidence). Every `make rca`
-  rewrites every incident's hypotheses, so clearing unconditionally
-  would re-narrate everything after each run, and in live mode pay
-  for it.
-- Alternative: a `narrative_generated_at` column + compare against
-  `incidents.updated_at` and `rca_hypotheses.generated_at`. Needs
-  those timestamps to move only on real changes: today the upsert
-  sets `updated_at = NOW()` on every conflict and every RCA run
-  resets `generated_at`, so everything would look stale. A
-  fingerprint of the narrator's inputs stored beside the narrative
-  avoids that.
+None.
 
 ---
 
@@ -364,6 +331,21 @@ touching the database. `httpx` is now a declared dependency: the
 backlog item assumed it was already installed, but only JupyterLab
 pulled it in. Tested with a fake HTTP transport; not yet run against
 a real Ollama.
+
+### CLS-026 — Narratives cleared when their inputs change (was BKL-020)
+
+Closed 2026-12-12 (Week 6, PR #40). A narrative is now cleared when
+what it was written from changes, so a stale one is never shown and
+the next `make narrate` rewrites only those incidents. `make
+incidents` clears it when the upsert changes `ts_end`, `severity`,
+`detection_count`, `methods` or `dominant_kpi`, or when a regroup
+moves `ts_start`. `make rca` clears it when the new hypotheses differ
+from the stored ones in rank, rule, confidence (to 4 dp) or evidence,
+including going from none to some. Both compare old and new values,
+so an unchanged re-run keeps every narrative: 625 of 625 on dev (seed
+42). The timestamp alternative was not needed. `NARRATE_FORCE_REFRESH=1`
+is now only for replacing mock narratives with live ones, or after
+changing `NARRATE_TOP_N`.
 
 ---
 
