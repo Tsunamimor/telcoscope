@@ -1,6 +1,9 @@
 """Command-line interface for telcoscope.
 
-Run `telcoscope --help` after installing the package.
+Run `telcoscope --help` after installing the package. Each pipeline
+command runs the same code as its Makefile target (`make detect` is
+`telcoscope detect`, and so on) and is configured by the same
+environment variables; the exit code is the stage's own.
 """
 
 from __future__ import annotations
@@ -14,6 +17,11 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 console = Console()
+
+
+def _exit(code: int | None) -> None:
+    """End the command with a stage's exit code (None means success)."""
+    raise typer.Exit(code or 0)
 
 
 @app.command()
@@ -37,21 +45,47 @@ def seed(
 
 
 @app.command()
-def detect(
-    method: str = typer.Option("robust_zscore", "--method", "-m"),
-) -> None:
-    """Run anomaly detection over the current marts and persist results."""
-    console.print(f"[yellow]Stub: would run detection with method={method}[/yellow]")
-    # TODO: implemented in Week 3
+def detect() -> None:
+    """Run every detector (statistical, Isolation Forest) over the KPI mart."""
+    from telcoscope.detect.run import main
+
+    _exit(main())
 
 
 @app.command()
-def rca(
-    anomaly_id: int = typer.Argument(..., help="Anomaly UID to investigate"),
-) -> None:
-    """Run RCA against a specific anomaly and print the result."""
-    console.print(f"[yellow]Stub: would run RCA on anomaly {anomaly_id}[/yellow]")
-    # TODO: implemented in Week 4
+def incidents() -> None:
+    """Group detections into incidents, upsert them and send notifications.
+
+    Notifier settings come from the INCIDENT_WEBHOOK_* and INCIDENT_NOTIFY_*
+    environment variables.
+    """
+    from telcoscope.incidents.run import main
+
+    _exit(main())
+
+
+@app.command()
+def rca() -> None:
+    """Evaluate the RCA rules against incidents and store the top-N hypotheses.
+
+    Configured by RCA_RULES_PATH, RCA_TOP_N, RCA_INCIDENT_SEVERITY_FILTER
+    and RCA_MAX_INCIDENTS.
+    """
+    from telcoscope.rca.run import main
+
+    _exit(main())
+
+
+@app.command()
+def narrate() -> None:
+    """Write incident narratives from their top RCA hypotheses.
+
+    Mock unless NARRATE_MODE is live or local; see also NARRATE_TOP_N,
+    NARRATE_FORCE_REFRESH and NARRATE_MAX_INCIDENTS.
+    """
+    from telcoscope.narrate.run import main
+
+    _exit(main())
 
 
 if __name__ == "__main__":

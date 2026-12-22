@@ -56,7 +56,8 @@ class NotifyConfigError(Exception):
     """A notifier environment variable has an unusable value."""
 
 
-def main() -> None:
+def main() -> int:
+    """Group, upsert and notify. Returns a process exit code."""
     dsn = settings.postgres_url.replace("+psycopg", "")
 
     # 1. Load anomalies, group, upsert incidents
@@ -87,10 +88,11 @@ def main() -> None:
         notify_unnotified(dsn)
     except NotifyConfigError as e:
         logger.error("Invalid notifier setting, nothing sent or marked notified: {}", e)
-        sys.exit(1)
+        return 1
     except WebhookVerificationError as e:
         logger.error("Webhook not verified, nothing sent or marked notified: {}", e)
-        sys.exit(1)
+        return 1
+    return 0
 
 
 def _notify_limits() -> tuple[float, int]:
@@ -150,4 +152,4 @@ def notify_unnotified(dsn: str) -> None:
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

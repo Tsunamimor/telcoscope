@@ -203,6 +203,4 @@ def test_run_does_not_ping_when_nothing_is_pending(stub, db):
 def test_main_exits_nonzero_when_unverified(monkeypatch, stub, db):
     monkeypatch.setattr(run, "write_incidents", MagicMock(return_value=0))
     db.fetchall.side_effect = [[], [{"incident_id": 1}]]
-    with pytest.raises(SystemExit) as exc:
-        run.main()
-    assert exc.value.code == 1
+    assert run.main() == 1

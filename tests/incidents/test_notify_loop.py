@@ -161,6 +161,4 @@ def test_main_exits_nonzero_on_invalid_setting(monkeypatch):
     monkeypatch.setattr(
         run, "notify_unnotified", MagicMock(side_effect=run.NotifyConfigError("bad"))
     )
-    with pytest.raises(SystemExit) as exc:
-        run.main()
-    assert exc.value.code == 1
+    assert run.main() == 1

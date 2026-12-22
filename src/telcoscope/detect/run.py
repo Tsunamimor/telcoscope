@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import polars as pl
 import psycopg
 from loguru import logger
@@ -46,7 +48,13 @@ def run_all_detectors() -> dict[str, int]:
     return results
 
 
-if __name__ == "__main__":
+def main() -> int:
+    """Run every detector and log what each persisted. Returns a process exit code."""
     results = run_all_detectors()
     for method, count in results.items():
         logger.info("Method {}: {} anomalies persisted", method, count)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
