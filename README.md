@@ -146,7 +146,11 @@ and version-controlled, tested transformations. The full reasoning is in
 
 ## Case study
 
-<!-- TODO: link to docs/case_study_accessibility_incident.md after Week 6 -->
+One S1 transport failure followed from PM counters to an RCA narrative:
+both detectors catch it, the rule engine names the cause on all three
+affected cells, and outranks a coincidental SON change on one of them, by
+a margin that comes down to timing rather than evidence. Read it in
+[`docs/case_study_accessibility_incident.md`](docs/case_study_accessibility_incident.md).
 
 ## Roadmap
 

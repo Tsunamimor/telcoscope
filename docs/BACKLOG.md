@@ -12,7 +12,7 @@
 |---|---|
 | **Version** | v0.7 |
 | **Last updated** | 2026-12-22 |
-| **Current week** | 6 — backlog cleared, no open items (last closed: BKL-025 as CLS-028). Week 5 complete: the Streamlit incident inspector (`make app`, PR #43) and the read-only FastAPI service (`make api`, PR #45). Week 6: coverage measured over the whole suite in CI with a 90% gate, mypy gating (PR #47); ORM models dropped (PR #49); the `telcoscope` CLI runs every stage (PR #50). Still to do: the README case study |
+| **Current week** | 6 — backlog cleared, no open items (last closed: BKL-025 as CLS-028). Week 5 complete: the Streamlit incident inspector (`make app`, PR #43) and the read-only FastAPI service (`make api`, PR #45). Week 6: coverage measured over the whole suite in CI with a 90% gate, mypy gating (PR #47); ORM models dropped (PR #49); the `telcoscope` CLI runs every stage (PR #50). Week 6 complete with the README case study (`docs/case_study_accessibility_incident.md`) |
 
 ---
 

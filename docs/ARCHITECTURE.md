@@ -939,11 +939,16 @@ Ordered by cost/value ratio, most attractive first.
     alarms and CM changes, narrative and RCA hypotheses
   - Day 5 ✓ — FastAPI service (`make api`): read-only incidents,
     hypotheses and anomalies endpoints, OpenAPI docs at `/docs`
-- **Week 6** — in progress: pytest coverage, CI green, README case study
+- **Week 6** ✓ — pytest coverage, CI green, README case study
   - Coverage measured over the whole suite in CI's `dbt-build`
     job, where the DB-driven tests run, for `src/` and `apps/`;
     the job fails under 90% (92% at the gate's introduction).
     Mypy now fails the build instead of only reporting.
+  - ORM models dropped, migrations hand-written (BKL-024); the
+    `telcoscope` CLI runs every pipeline stage (BKL-025)
+  - README case study: one S1 transport failure followed from
+    counters to narrative and scored against the injected truth
+    (`docs/case_study_accessibility_incident.md`)
 - **Week 7** — optional AWS deploy
 - **Week 8** — LinkedIn essay and interview prep
 
