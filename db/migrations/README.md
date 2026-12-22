@@ -1,28 +1,35 @@
 # Database migrations
 
-This directory will hold [Alembic](https://alembic.sqlalchemy.org/) migrations
-for the raw, dimension, and analytics-layer tables.
-
-## Initial setup (run once during Week 1)
-
-From the project root:
+[Alembic](https://alembic.sqlalchemy.org/) migrations for the raw,
+dimension and analytics-layer tables. Run them from the project root:
 
 ```bash
-# 1. Install the dev extras (alembic is included)
-make install
+alembic upgrade head      # apply every migration
+alembic current           # show the revision the database is at
+alembic downgrade -1      # undo the latest migration
+```
 
-# 2. Initialise alembic
-alembic init -t async db/migrations
+## Migrations are hand-written
 
-# 3. Point alembic at the package's metadata
-#    Edit db/migrations/env.py to import the SQLAlchemy models from
-#    src/telcoscope/db/models.py (to be created).
+There are no SQLAlchemy ORM models: the pipeline reads and writes through
+SQL with psycopg. So `env.py` sets `target_metadata = None`, and Alembic
+has nothing to autogenerate from. `alembic revision --autogenerate` and
+`alembic check` stop with an error rather than comparing the database to
+an empty model and proposing to drop every table (BKL-024).
 
-# 4. Generate the first migration once the models are defined
-alembic revision --autogenerate -m "initial schema"
+To add a migration:
 
-# 5. Apply
-alembic upgrade head
+```bash
+alembic revision -m "add analytics.something table"
+```
+
+Then fill in both `upgrade()` and `downgrade()` in the new file under
+`versions/`, with `op.create_table`, `op.create_index` or `op.execute` for
+SQL that Alembic has no operation for (TimescaleDB hypertables, for
+example). Check it both ways before opening a PR:
+
+```bash
+alembic upgrade head && alembic downgrade -1 && alembic upgrade head
 ```
 
 ## Why Alembic and not the postgres-init script?
