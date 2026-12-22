@@ -206,7 +206,7 @@ def test_run_passes_the_scored_range(monkeypatch, scored, scope):
     monkeypatch.setattr(run, "notify_unnotified", MagicMock())
     write = MagicMock(return_value=0)
     monkeypatch.setattr(run, "write_incidents", write)
-    run.main()
+    assert run.main() == 0
     write.assert_called_once_with([], scope)
 
 

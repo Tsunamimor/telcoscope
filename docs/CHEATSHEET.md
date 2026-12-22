@@ -131,6 +131,8 @@ cd ..
 
 `make up`/`down`/`destroy` (destroy wipes volume) · `seed` (load 30d data) · `dbt` (deps + run + test) · `detect` (run all detectors) · `incidents` (group + notify) · `rca` (evaluate rules → rca_hypotheses) · `narrate` (hypotheses → incidents.narrative) · `lint`/`format`/`test`
 
+**Console script.** `telcoscope seed|detect|incidents|rca|narrate` runs the same code as the matching `make` target, reads the same env vars below, and exits with the stage's code. `telcoscope seed` also takes `--days`, `--cells`, `--seed`; `telcoscope --help` lists the commands.
+
 **RCA env vars** (defaults OK for a full run):
 - `RCA_TOP_N` — hypotheses to keep per incident (default `5`)
 - `RCA_INCIDENT_SEVERITY_FILTER` — comma-separated (default `minor,major,critical`, skips `info`)

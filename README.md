@@ -91,6 +91,11 @@ Then open:
 - **Streamlit incident inspector**: http://localhost:8501 (after `make app`)
 - **HTTP API docs**: http://localhost:8000/docs (after `make api`)
 
+The rest of the pipeline is `make detect`, `make incidents`, `make rca` and
+`make narrate`. Each stage is also a subcommand of the installed `telcoscope`
+command (`telcoscope detect`, `telcoscope rca`, and so on; `telcoscope --help`
+lists them).
+
 To tear everything down: `make down`.
 
 ## What's in the box
