@@ -7,7 +7,6 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from telcoscope.config import settings
-from telcoscope.db.models import Base
 
 config = context.config
 
@@ -17,8 +16,10 @@ config.set_main_option("sqlalchemy.url", settings.postgres_url)
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Metadata for autogenerate to compare against.
-target_metadata = Base.metadata
+# Migrations are hand-written (BKL-024), so there is no metadata for
+# autogenerate to compare against: `alembic revision --autogenerate` and
+# `alembic check` fail instead of proposing to drop tables they don't know.
+target_metadata = None
 
 # Include ALL schemas — Postgres searches only `public` by default, but we
 # want Alembic to see everything in `raw`, `dims`, `analytics`, `marts`.

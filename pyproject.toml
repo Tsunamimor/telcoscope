@@ -123,7 +123,6 @@ convention = "google"
 "tests/**" = ["D", "S"]
 "notebooks/**" = ["E402", "D"]
 "src/telcoscope/rca/schema.py" = ["FBT001", "FBT002"]
-"src/telcoscope/db/models.py" = ["D101", "RUF012"]
 
 # --- Mypy ---
 [tool.mypy]

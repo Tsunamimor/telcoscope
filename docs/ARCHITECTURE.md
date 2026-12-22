@@ -545,17 +545,17 @@ what's normal.
 feed) means writing a new ingester module that lands rows in
 `raw.pm_measurements`. Nothing downstream changes.
 
-### Storage (`db/migrations/`, `src/telcoscope/db/`)
+### Storage (`db/migrations/`)
 
 **Owns.** The schema — table shapes, primary keys, indexes,
 hypertable configuration, foreign-key integrity.
 
 **Doesn't own.** What the data means, how it's transformed.
 
-**Extension shape.** Adding a new table is a new Alembic
-migration + new SQLAlchemy model class. Adding TimescaleDB-
-specific features (continuous aggregates, compression) is a
-manual migration.
+**Extension shape.** Adding a new table is a new hand-written
+Alembic migration (`alembic revision -m "..."`, then fill in
+`upgrade()` and `downgrade()`). There are no ORM models and no
+autogenerate (BKL-024): the code reads and writes through SQL.
 
 ### Transformation (`dbt/`)
 
@@ -840,8 +840,8 @@ produced by dbt.
 |---|---|---|---|
 | Container runtime | Docker Compose | Kubernetes | Compose fits in one file; K8s is overkill for a laptop-scale project |
 | Database | PostgreSQL 16 + TimescaleDB | ClickHouse, Snowflake | Runs anywhere, mature, time-series-aware, has PostGIS if we need it later |
-| Migrations | Alembic | Flyway, plain SQL scripts | Alembic pairs with SQLAlchemy for autogenerate; standard in Python data stacks |
-| ORM | SQLAlchemy 2.0 | Django ORM, raw psycopg | 2.0 has proper Python-3 type hinting; the industry default outside Django |
+| Migrations | Alembic, hand-written | Flyway, plain SQL scripts, autogenerate | Versioned, reversible, standard in Python data stacks; autogenerate was dropped because no code uses ORM models (BKL-024) |
+| ORM | None: SQL through psycopg (SQLAlchemy only inside Alembic) | SQLAlchemy ORM, Django ORM | ORM models were read only by autogenerate and drifted from the schema (BKL-024) |
 | DB driver | psycopg3 | psycopg2 | Async-capable, better type handling, JSONB via `psycopg.types.json.Jsonb` |
 | Transformations | dbt-core | Airflow SQL, custom Python | Version-controlled, tested, documented, lineage — this is the industry standard |
 | Python data | Polars + Pandas | Pandas only, DuckDB | Polars is 10-100× faster for typed columnar work; Pandas kept for interop |
